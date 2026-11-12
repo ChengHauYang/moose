@@ -22,6 +22,8 @@ registerNEML2ToMOOSEMaterialProperty(SymmetricRankFourTensor);
 registerNEML2ToMOOSEMaterialProperty(RealVectorValue);
 registerNEML2ToMOOSEMaterialProperty(RankTwoTensor);
 registerNEML2ToMOOSEMaterialProperty(RankFourTensor);
+registerNEML2ToMOOSEMaterialProperty(RealEigenVector);
+registerNEML2ToMOOSEMaterialProperty(RealEigenMatrix);
 
 template <typename T>
 InputParameters
@@ -64,8 +66,36 @@ NEML2ToMOOSEMaterialProperty<T>::NEML2ToMOOSEMaterialProperty(const InputParamet
   NEML2Utils::assertNEML2Enabled();
 #ifdef NEML2_ENABLED
   requestNEML2OutputDevice(at::Device(at::kCPU));
+  if constexpr (is_eigen)
+  {
+    const auto & y = getParam<std::string>("from_neml2");
+    if (isParamValid("neml2_parameter_derivative"))
+      paramError("neml2_parameter_derivative",
+                 "Parameter derivatives are not available for sub-batched NEML2 outputs.");
+    if (isParamValid("neml2_input_derivative"))
+    {
+      const auto layout =
+          _execute_neml2_model.derivativeLayout(y, getParam<std::string>("neml2_input_derivative"));
+      _rows = layout.rows;
+      _cols = layout.cols;
+    }
+    else
+      _rows = _execute_neml2_model.outputEntrySize(y);
+  }
 #endif
 }
+
+#ifdef NEML2_ENABLED
+template <typename T>
+void
+NEML2ToMOOSEMaterialProperty<T>::setZero(T & v) const
+{
+  if constexpr (std::is_same_v<T, RealEigenMatrix>)
+    v.setZero(_rows, _cols);
+  else if constexpr (std::is_same_v<T, RealEigenVector>)
+    v.setZero(_rows * _cols);
+}
+#endif
 
 #ifdef NEML2_ENABLED
 template <typename T>
@@ -150,46 +180,84 @@ NEML2ToMOOSEMaterialProperty<T>::computeProperties()
   if (!_value.defined())
   {
     for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
-      MathUtils::mooseSetToZero(_prop[_qp]);
+      if constexpr (is_eigen)
+        setZero(_prop[_qp]);
+      else
+        MathUtils::mooseSetToZero(_prop[_qp]);
     return;
   }
 
   const auto i = span.begin;
-  // The NEML2 output/derivative tensor is (batch, *base_shape) when batched; a leading batch
-  // axis is present iff the tensor has more dims than the base shape of the MOOSE type T.
-  const auto base_ndim = static_cast<int64_t>(NEML2Utils::Layout<T>::shape.size());
-  const bool batched = _value.dim() > base_ndim;
-  const auto base_size = NEML2Utils::Layout<T>::strides[0];
-  const auto batch_size = batched ? _value.numel() / base_size : 1;
-  const auto flat_value = batched ? _value.flatten(0, _value.dim() - base_ndim - 1) : _value;
-
-  // Fast path: the retrieved output lives on the host (the default output_device) as a contiguous
-  // double buffer (see NEML2ModelExecutor::extractOutputs), so copy each element's data with a
-  // plain memcpy off data_ptr() rather than allocating an at::Tensor view per quadrature point.
-  // Fall back to the generic tensor copy only when the output was kept on an accelerator.
-  if (_value.is_cpu())
+  if constexpr (is_eigen)
   {
-    const Real * data = flat_value.template data_ptr<Real>();
+    // A sub-batched output or derivative holds _rows x _cols values per batch entry, contiguous and
+    // row-major on the host (see NEML2ModelExecutor::extractOutputs). A block that does not depend
+    // on the batch is returned without a batch axis and shared by every quadrature point.
+    const auto entry = _rows * _cols;
+    const auto host = _value.is_cpu() ? _value : _value.to(at::kCPU).contiguous();
+    const bool batched = host.numel() != entry;
+    const auto n = batched ? host.numel() / entry : int64_t(1);
+    const Real * data = host.template data_ptr<Real>();
     for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
     {
-      // The batch-index map can outrun a not-yet-recomputed output/derivative tensor when the set
-      // of elements handled by the model grows mid-run (e.g. a moving subdomain adds elements
-      // before the next model evaluation). The generic tensor copy below relies on
-      // at::Tensor::operator[]'s bounds check throwing here; MOOSE catches that as a recoverable
-      // failure and cuts the time step, after which the model re-evaluates on the enlarged batch.
-      // The raw memcpy would instead read past the buffer, so guard it: on an out-of-range index
-      // fall back to the throwing copy to preserve that cut-back signal.
-      if (batched && static_cast<int64_t>(i + _qp) >= batch_size)
-        NEML2Utils::copyTensorToMOOSEData(flat_value[static_cast<int64_t>(i + _qp)], _prop[_qp]);
+      const auto b = batched ? static_cast<int64_t>(i + _qp) : int64_t(0);
+      // Same recoverable out-of-range signal as the tensor copy below: a batch-index map that
+      // outran the output tensor throws, and MOOSE cuts the time step.
+      if (b >= n)
+        throw MooseException("NEML2 output '",
+                             getParam<std::string>("from_neml2"),
+                             "' has no batch entry ",
+                             b,
+                             " (batch size ",
+                             n,
+                             ").");
+      const Real * src = data + b * entry;
+      if constexpr (std::is_same_v<T, RealEigenMatrix>)
+        _prop[_qp] =
+            Eigen::Map<const Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
+                src, _rows, _cols);
       else
-        NEML2Utils::copyBlobToMOOSEData<T>(
-            batched ? data + static_cast<std::ptrdiff_t>(i + _qp) * base_size : data, _prop[_qp]);
+        _prop[_qp] = Eigen::Map<const RealEigenVector>(src, entry);
     }
   }
   else
-    for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
-      NEML2Utils::copyTensorToMOOSEData(
-          batched ? flat_value[static_cast<int64_t>(i + _qp)] : flat_value, _prop[_qp]);
+  {
+    // The NEML2 output/derivative tensor is (batch, *base_shape) when batched; a leading batch
+    // axis is present iff the tensor has more dims than the base shape of the MOOSE type T.
+    const auto base_ndim = static_cast<int64_t>(NEML2Utils::Layout<T>::shape.size());
+    const bool batched = _value.dim() > base_ndim;
+    const auto base_size = NEML2Utils::Layout<T>::strides[0];
+    const auto batch_size = batched ? _value.numel() / base_size : 1;
+    const auto flat_value = batched ? _value.flatten(0, _value.dim() - base_ndim - 1) : _value;
+
+    // Fast path: the retrieved output lives on the host (the default output_device) as a contiguous
+    // double buffer (see NEML2ModelExecutor::extractOutputs), so copy each element's data with a
+    // plain memcpy off data_ptr() rather than allocating an at::Tensor view per quadrature point.
+    // Fall back to the generic tensor copy only when the output was kept on an accelerator.
+    if (_value.is_cpu())
+    {
+      const Real * data = flat_value.template data_ptr<Real>();
+      for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
+      {
+        // The batch-index map can outrun a not-yet-recomputed output/derivative tensor when the set
+        // of elements handled by the model grows mid-run (e.g. a moving subdomain adds elements
+        // before the next model evaluation). The generic tensor copy below relies on
+        // at::Tensor::operator[]'s bounds check throwing here; MOOSE catches that as a recoverable
+        // failure and cuts the time step, after which the model re-evaluates on the enlarged batch.
+        // The raw memcpy would instead read past the buffer, so guard it: on an out-of-range index
+        // fall back to the throwing copy to preserve that cut-back signal.
+        if (batched && static_cast<int64_t>(i + _qp) >= batch_size)
+          NEML2Utils::copyTensorToMOOSEData(flat_value[static_cast<int64_t>(i + _qp)], _prop[_qp]);
+        else
+          NEML2Utils::copyBlobToMOOSEData<T>(
+              batched ? data + static_cast<std::ptrdiff_t>(i + _qp) * base_size : data, _prop[_qp]);
+      }
+    }
+    else
+      for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
+        NEML2Utils::copyTensorToMOOSEData(
+            batched ? flat_value[static_cast<int64_t>(i + _qp)] : flat_value, _prop[_qp]);
+  }
 }
 #endif
 
@@ -201,3 +269,5 @@ instantiateNEML2ToMOOSEMaterialProperty(SymmetricRankFourTensor);
 instantiateNEML2ToMOOSEMaterialProperty(RealVectorValue);
 instantiateNEML2ToMOOSEMaterialProperty(RankTwoTensor);
 instantiateNEML2ToMOOSEMaterialProperty(RankFourTensor);
+instantiateNEML2ToMOOSEMaterialProperty(RealEigenVector);
+instantiateNEML2ToMOOSEMaterialProperty(RealEigenMatrix);

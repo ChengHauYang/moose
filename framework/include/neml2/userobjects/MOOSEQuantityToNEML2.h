@@ -69,6 +69,9 @@ protected:
 
   void checkMaterialProperty(const std::string & name, const unsigned int prop_state) override;
 
+  /// Whether this gathers a sub-batched NEML2 input, from an array variable or material property
+  static constexpr bool is_array = std::is_same_v<T, RealEigenVector>;
+
   /// MOOSE quantity type to read from
   const NEML2Utils::MOOSEIOType _type;
 
@@ -107,6 +110,14 @@ protected:
   const VariableValue * _var_neighbor_old = nullptr;
   ///@}
 
+  ///@{
+  /// candidate array variable values, for a sub-batched NEML2 input (T = RealEigenVector)
+  const ArrayVariableValue * _array_var = nullptr;
+  const ArrayVariableValue * _array_var_old = nullptr;
+  const ArrayVariableValue * _array_var_neighbor = nullptr;
+  const ArrayVariableValue * _array_var_neighbor_old = nullptr;
+  ///@}
+
   /// Whether the gathered data should be batched
   bool _batched = false;
 
@@ -125,4 +136,6 @@ defineMOOSEQuantityToNEML2(Real);
 defineMOOSEQuantityToNEML2(RankTwoTensor);
 defineMOOSEQuantityToNEML2(SymmetricRankTwoTensor);
 defineMOOSEQuantityToNEML2(RealVectorValue);
+// Sub-batched NEML2 variable: (*sub_batch, *base) flattened row-major per quadrature point
+defineMOOSEQuantityToNEML2(RealEigenVector);
 #undef defineMOOSEQuantityToNEML2

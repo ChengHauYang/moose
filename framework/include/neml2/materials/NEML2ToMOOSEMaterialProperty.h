@@ -40,6 +40,18 @@ protected:
 
   /// Boundaries where another retriever for this output supplies side values
   const std::vector<BoundaryName> & _evaluated_boundaries;
+
+  /// Whether T holds a sub-batched NEML2 output or derivative
+  static constexpr bool is_eigen =
+      std::is_same_v<T, RealEigenVector> || std::is_same_v<T, RealEigenMatrix>;
+
+  /// Rows and columns of a sub-batched output (a column of _rows values) or derivative block (see
+  /// NEML2DerivativeLayout)
+  int64_t _rows = 1;
+  int64_t _cols = 1;
+
+  /// Set \p v to a zero of the property's size
+  void setZero(T & v) const;
 #endif
 };
 
@@ -52,3 +64,6 @@ DefineNEML2ToMOOSEMaterialPropertyAlias(SymmetricRankFourTensor, SymmetricRankFo
 DefineNEML2ToMOOSEMaterialPropertyAlias(RealVectorValue, RealVectorValue);
 DefineNEML2ToMOOSEMaterialPropertyAlias(RankTwoTensor, RankTwoTensor);
 DefineNEML2ToMOOSEMaterialPropertyAlias(RankFourTensor, RankFourTensor);
+// Sub-batched NEML2 output or derivative (see NEML2DerivativeLayout)
+DefineNEML2ToMOOSEMaterialPropertyAlias(RealEigenVector, RealEigenVector);
+DefineNEML2ToMOOSEMaterialPropertyAlias(RealEigenMatrix, RealEigenMatrix);

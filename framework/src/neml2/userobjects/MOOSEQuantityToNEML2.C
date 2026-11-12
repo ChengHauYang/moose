@@ -19,6 +19,7 @@ registerMOOSEQuantityToNEML2(Real);
 registerMOOSEQuantityToNEML2(RankTwoTensor);
 registerMOOSEQuantityToNEML2(SymmetricRankTwoTensor);
 registerMOOSEQuantityToNEML2(RealVectorValue);
+registerMOOSEQuantityToNEML2(RealEigenVector);
 
 template <typename T, unsigned int state>
 InputParameters
@@ -92,11 +93,11 @@ MOOSEQuantityToNEML2<T, state>::MOOSEQuantityToNEML2(const InputParameters & par
                 !_from_interface_material
             ? &this->template getMaterialPropertyOldByName<T>(getParam<std::string>("from_moose"))
             : nullptr),
-    _var(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0
+    _var(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && !is_array
              ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                     .sln()
              : nullptr),
-    _var_old(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1
+    _var_old(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && !is_array
                  ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                         .slnOld()
                  : nullptr),
@@ -146,13 +147,32 @@ MOOSEQuantityToNEML2<T, state>::MOOSEQuantityToNEML2(const InputParameters & par
     // (_var_neighbor), so there is no INTERFACE data source and from_interface_material never
     // applies to VARIABLE.
     _var_neighbor(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface && !is_array
             ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                    .slnNeighbor()
             : nullptr),
     _var_neighbor_old(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface && !is_array
             ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
+                   .slnOldNeighbor()
+            : nullptr),
+    _array_var(
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && is_array
+            ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose")).sln()
+            : nullptr),
+    _array_var_old(
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && is_array
+            ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose"))
+                   .slnOld()
+            : nullptr),
+    _array_var_neighbor(
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface && is_array
+            ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose"))
+                   .slnNeighbor()
+            : nullptr),
+    _array_var_neighbor_old(
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface && is_array
+            ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose"))
                    .slnOldNeighbor()
             : nullptr),
     _batched(_type != NEML2Utils::MOOSEIOType::TIME && _type != NEML2Utils::MOOSEIOType::SCALAR)
@@ -166,8 +186,14 @@ MOOSEQuantityToNEML2<T, state>::MOOSEQuantityToNEML2(const InputParameters & par
   // else in the problem happens to force the variable's reinit. Mirrors
   // ElementIntegralVariableUserObject.
   if (_type == NEML2Utils::MOOSEIOType::VARIABLE)
-    addMooseVariableDependency(
-        &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose")));
+  {
+    if constexpr (is_array)
+      addMooseVariableDependency(
+          &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose")));
+    else
+      addMooseVariableDependency(
+          &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose")));
+  }
 #endif
 }
 
@@ -269,7 +295,34 @@ MOOSEQuantityToNEML2<T, state>::gatheredData() const
     }
   }
 
-  return NEML2Utils::fromBlob(_buffer);
+  if constexpr (is_array)
+  {
+    // A sub-batched variable: one vector of L values per quadrature point, copied into a
+    // contiguous (N, L) tensor. The executor reshapes it to the model's (N, *sub_batch, *base).
+    // The extent must be the same at every point, since the model takes one tensor per call.
+    const auto n = static_cast<int64_t>(_buffer.size());
+    const auto l = n ? static_cast<int64_t>(_buffer.front().size()) : int64_t(0);
+    auto data = at::empty({n, l}, opts);
+    auto * dst = data.template data_ptr<Real>();
+    for (const auto & v : _buffer)
+    {
+      if (static_cast<int64_t>(v.size()) != l)
+        mooseError("The MOOSE quantity '",
+                   getParam<std::string>("from_moose"),
+                   "' gathered for NEML2 input '",
+                   NEML2Name(),
+                   "' has vectors of different lengths (",
+                   l,
+                   " and ",
+                   v.size(),
+                   "). A sub-batched NEML2 input needs the same length at every quadrature point.");
+      std::copy(v.data(), v.data() + l, dst);
+      dst += l;
+    }
+    return data;
+  }
+  else
+    return NEML2Utils::fromBlob(_buffer);
 }
 
 template <typename T, unsigned int state>
@@ -296,8 +349,19 @@ MOOSEQuantityToNEML2<T, state>::qpData(unsigned int qp, DataSource source) const
     mooseError("Invalid data source. This should never happen.");
   };
 
-  // non-scalar type can only be MATERIAL
-  if constexpr (!std::is_same_v<T, Real>)
+  // A sub-batched input comes from an array variable or a material property
+  if constexpr (is_array)
+  {
+    if (_type == NEML2Utils::MOOSEIOType::VARIABLE)
+    {
+      if (source == DataSource::NeighborSide)
+        return state == 0 ? (*_array_var_neighbor)[qp] : (*_array_var_neighbor_old)[qp];
+      return state == 0 ? (*_array_var)[qp] : (*_array_var_old)[qp];
+    }
+    return matProp()[qp];
+  }
+  // any other non-scalar type can only be MATERIAL
+  else if constexpr (!std::is_same_v<T, Real>)
     return matProp()[qp];
   else
     switch (_type)
@@ -343,3 +407,4 @@ instantiateMOOSEQuantityToNEML2(Real);
 instantiateMOOSEQuantityToNEML2(RankTwoTensor);
 instantiateMOOSEQuantityToNEML2(SymmetricRankTwoTensor);
 instantiateMOOSEQuantityToNEML2(RealVectorValue);
+instantiateMOOSEQuantityToNEML2(RealEigenVector);
