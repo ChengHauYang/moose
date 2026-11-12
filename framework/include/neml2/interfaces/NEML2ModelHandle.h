@@ -55,6 +55,15 @@ public:
   virtual const std::vector<std::vector<int64_t>> & input_base_shapes() const = 0;
   virtual const std::vector<std::vector<int64_t>> & output_base_shapes() const = 0;
   virtual const std::map<std::string, std::vector<int64_t>> & parameter_base_shapes() const = 0;
+  /// Per-variable sub-batch shapes, parallel to the names (empty = plain batch). Each variable is
+  /// laid out (*batch, *sub_batch_shape, *base_shape). On cpp-eager an empty entry means "not
+  /// declared in the NEML2 input's [Settings]/example_batch_shape" rather than plain batch.
+  virtual const std::vector<std::vector<int64_t>> & input_sub_batch_shapes() const = 0;
+  virtual const std::vector<std::vector<int64_t>> & output_sub_batch_shapes() const = 0;
+  /// Block form ("plain", "paired" or "full") of each derivative pair, keyed [output][input]. On
+  /// cpp-aoti only the compiled pairs are present; cpp-eager reports every pair.
+  virtual const std::map<std::string, std::map<std::string, std::string>> &
+  derivative_forms() const = 0;
   ///@}
 
   /// @name Evaluation
@@ -63,9 +72,12 @@ public:
   /// search, damping, JFNK residuals -- to skip the (comparatively expensive) derivative.
   virtual std::map<std::string, at::Tensor>
   value(const std::map<std::string, at::Tensor> & inputs) const = 0;
-  /// Evaluate the model and its full input Jacobian.
+  /// Evaluate the model and its input Jacobian. \p derivatives lists the requested pairs as
+  /// "output:input" specs; cpp-eager computes only those (a sub-batched input is differentiated only
+  /// when named), cpp-aoti computes the pairs the artifact was compiled with.
   virtual std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
-  jacobian(const std::map<std::string, at::Tensor> & inputs) const = 0;
+  jacobian(const std::map<std::string, at::Tensor> & inputs,
+           const std::vector<std::string> & derivatives) const = 0;
   /// Evaluate the model and its parameter Jacobian (d output / d parameter).
   virtual std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
   param_jacobian(const std::map<std::string, at::Tensor> & inputs) const = 0;
@@ -106,11 +118,26 @@ public:
   {
     return _m.parameter_base_shapes();
   }
+  const std::vector<std::vector<int64_t>> & input_sub_batch_shapes() const override
+  {
+    return _m.input_sub_batch_shapes();
+  }
+  const std::vector<std::vector<int64_t>> & output_sub_batch_shapes() const override
+  {
+    return _m.output_sub_batch_shapes();
+  }
+
+  const std::map<std::string, std::map<std::string, std::string>> &
+  derivative_forms() const override
+  {
+    return _m.derivative_forms();
+  }
 
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
-  jacobian(const std::map<std::string, at::Tensor> & inputs) const override
+  jacobian(const std::map<std::string, at::Tensor> & inputs,
+           const std::vector<std::string> & derivatives) const override
   {
-    return _m.jacobian(inputs);
+    return _m.jacobian(inputs, derivatives);
   }
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
   param_jacobian(const std::map<std::string, at::Tensor> & inputs) const override
@@ -172,9 +199,24 @@ public:
   {
     return _m.parameter_base_shapes();
   }
+  const std::vector<std::vector<int64_t>> & input_sub_batch_shapes() const override
+  {
+    return _m.input_sub_batch_shapes();
+  }
+  const std::vector<std::vector<int64_t>> & output_sub_batch_shapes() const override
+  {
+    return _m.output_sub_batch_shapes();
+  }
+
+  const std::map<std::string, std::map<std::string, std::string>> &
+  derivative_forms() const override
+  {
+    return _m.derivative_forms();
+  }
 
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
-  jacobian(const std::map<std::string, at::Tensor> & inputs) const override;
+  jacobian(const std::map<std::string, at::Tensor> & inputs,
+           const std::vector<std::string> & derivatives) const override;
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
   param_jacobian(const std::map<std::string, at::Tensor> & inputs) const override;
   void set_parameter(const std::string & name, const at::Tensor & value) override;
@@ -275,5 +317,36 @@ makeNEML2ModelHandle(bool eager,
     return std::make_unique<EagerModelHandle>(input, model, at::Device(devices.at(0)), load);
   return std::make_unique<AOTIModelHandle>(input, model, devices, batch_sizes, comm);
 }
+
+/**
+ * Per-batch-entry layout of the derivative block of a NEML2 output y with respect to an input x
+ * that involves a sub-batched variable, viewed as a row-major rows x cols matrix: the rows run over
+ * y's (*sub_batch, *base), the columns over x's (*sub_batch, *base) for a "full" block and over x's
+ * base only otherwise ("plain": x is plain-batch; "paired": the per-site blocks stacked).
+ */
+struct NEML2DerivativeLayout
+{
+  /// "plain", "paired" or "full", as reported by the model
+  std::string form;
+  /// Number of rows and columns of the per-entry block
+  int64_t rows = 1;
+  int64_t cols = 1;
+  /// Whether the rows / columns run over at least one axis (decides vector vs matrix storage
+  /// independently of the extents, so that a one-site model keeps its MOOSE type)
+  bool row_axes = false;
+  bool col_axes = false;
+  /// Number of axes of NEML2's per-entry block (sub-batch and base axes of both sides)
+  std::size_t ndim = 0;
+};
+
+/// Whether the derivative of output \p y with respect to input \p x involves a sub-batched variable
+bool neml2DerivativeIsSubBatched(const NEML2ModelHandle & model,
+                                 const std::string & y,
+                                 const std::string & x);
+
+/// The layout of the derivative of output \p y with respect to input \p x (see
+/// NEML2DerivativeLayout). Its form is empty when the model does not report the pair.
+NEML2DerivativeLayout
+neml2DerivativeLayout(const NEML2ModelHandle & model, const std::string & y, const std::string & x);
 
 #endif // NEML2_ENABLED

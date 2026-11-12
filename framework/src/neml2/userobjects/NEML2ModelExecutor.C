@@ -17,6 +17,8 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <functional>
+#include <numeric>
 
 #ifdef NEML2_ENABLED
 #include <ATen/ATen.h>
@@ -223,13 +225,12 @@ NEML2ModelExecutor::initialSetup()
   // untouched.
   {
     const auto & in_names = model().input_names();
-    const auto & in_shapes = model().input_base_shapes();
     const auto & out_names = model().output_names();
     const auto opts = at::TensorOptions().dtype(at::kDouble).device(device());
     for (const auto i : index_range(in_names))
       if (parseLag(in_names[i]).second == 0 && contains(out_names, in_names[i]) &&
           !_gathered_variable_names.count(in_names[i]))
-        _zero_seed_vars[in_names[i]] = at::zeros(in_shapes[i], opts);
+        _zero_seed_vars[in_names[i]] = at::zeros(inputEntryShape(i), opts);
   }
 
   // iterate over set of required inputs and error out if we find one that is not provided
@@ -245,20 +246,153 @@ NEML2ModelExecutor::initialSetup()
       paramError("gatherers", "The required model input `", iname, "` is not gathered");
   }
 
+  // The retrievers are constructed by now, so the requested derivative pairs are known
+  for (const auto & [y, dy] : _retrieved_derivatives)
+    for (const auto & [x, _] : dy)
+    {
+      _derivative_specs.push_back(y + ":" + x);
+      if (neml2DerivativeIsSubBatched(model(), y, x))
+        _sub_batched_layouts.emplace(std::make_pair(y, x), derivativeLayout(y, x));
+    }
+
   // Keep track of stateful (old) variables if manage_state_advance is true. NEML2 v3's eager
   // runtime requires every declared input to be present on each call (unlike v2, which silently
-  // zeroed undefined inputs), so we seed each lagged state variable with a base-shaped zero tensor
+  // zeroed undefined inputs), so we seed each lagged state variable with a zero tensor of one batch
+  // entry's (*sub_batch, *base) shape
   // (the correct initial "old" value; it broadcasts over the batch). After each converged step
   // advanceState() overwrites these with the cached current values.
   if (_manage_state_advance)
   {
     const auto & in_names = model().input_names();
-    const auto & in_shapes = model().input_base_shapes();
     const auto opts = at::TensorOptions().dtype(at::kDouble).device(device());
     for (const auto i : index_range(in_names))
       if (parseLag(in_names[i]).second > 0 && !_state_vars.count(in_names[i]))
-        _state_vars[in_names[i]] = at::zeros(in_shapes[i], opts);
+        _state_vars[in_names[i]] = at::zeros(inputEntryShape(i), opts);
   }
+}
+
+std::vector<int64_t>
+NEML2ModelExecutor::inputEntryShape(std::size_t i) const
+{
+  std::vector<int64_t> shape = model().input_sub_batch_shapes()[i];
+  const auto & base = model().input_base_shapes()[i];
+  shape.insert(shape.end(), base.begin(), base.end());
+  return shape;
+}
+
+void
+NEML2ModelExecutor::reshapeSubBatchedInputs()
+{
+  const auto & in_names = model().input_names();
+  for (const auto i : index_range(in_names))
+  {
+    // Only gathered inputs arrive flattened; zero seeds and on-device state are already full-shape.
+    if (model().input_sub_batch_shapes()[i].empty() || !_gathered_variable_names.count(in_names[i]))
+      continue;
+    auto it = _in.find(in_names[i]);
+    if (it == _in.end())
+      continue;
+    const auto shape = inputEntryShape(i);
+    const auto l = std::accumulate(shape.begin(), shape.end(), int64_t(1), std::multiplies<>());
+    auto & val = it->second;
+    // At the initial evaluation an old RealEigenVector property is still empty; like a plain old
+    // value, it starts at zero.
+    if (_t_step == 0 && val.dim() == 2 && val.size(1) == 0)
+    {
+      val = at::zeros(shape, val.options());
+      continue;
+    }
+    if (val.dim() != 2 || val.size(1) != l)
+      mooseError("NEML2 input '",
+                 in_names[i],
+                 "' is sub-batched with (sub_batch, base) shape ",
+                 at::IntArrayRef(shape),
+                 ", so it needs ",
+                 l,
+                 " values per quadrature point, but MOOSE provided a tensor of shape ",
+                 val.sizes(),
+                 ". Check the length of the RealEigenVector property that supplies it (e.g. "
+                 "the material in initialize_output_values).");
+    std::vector<int64_t> full{val.size(0)};
+    full.insert(full.end(), shape.begin(), shape.end());
+    val = val.reshape(full);
+  }
+}
+
+void
+NEML2ModelExecutor::checkOutputShapes() const
+{
+  const auto & out_names = model().output_names();
+  for (const auto i : index_range(out_names))
+  {
+    const auto it = _retrieved_outputs.find(out_names[i]);
+    if (it == _retrieved_outputs.end() || !it->second.defined())
+      continue;
+    const auto expected =
+        1 + model().output_sub_batch_shapes()[i].size() + model().output_base_shapes()[i].size();
+    if (static_cast<std::size_t>(it->second.dim()) > expected)
+      mooseError("NEML2 output '",
+                 out_names[i],
+                 "' was returned with shape ",
+                 it->second.sizes(),
+                 ", which has a sub-batch axis the model did not report. On the eager runtime "
+                 "NEML2 knows sub-batch extents only from the NEML2 input file: declare them in "
+                 "[Settings]/example_batch_shape, e.g. `x~1 = '(1; 4)'` for a variable x~1 with 4 "
+                 "sites.");
+  }
+}
+
+void
+NEML2ModelExecutor::checkDerivativeShapes() const
+{
+  for (const auto & [yx, layout] : _sub_batched_layouts)
+  {
+    const auto & [y, x] = yx;
+    const auto & block = libmesh_map_find(libmesh_map_find(_retrieved_derivatives, y), x);
+    if (!block.defined())
+      continue;
+    const auto ndim = static_cast<int64_t>(layout.ndim);
+    const auto entry = layout.rows * layout.cols;
+    // The block is (batch, *entry) or, when it does not depend on the batch, (*entry).
+    const bool ok = block.dim() == ndim
+                        ? block.numel() == entry
+                        : block.dim() == ndim + 1 && block.numel() == block.size(0) * entry;
+    if (!ok)
+      mooseError("The NEML2 derivative of '",
+                 y,
+                 "' with respect to '",
+                 x,
+                 "' was returned with shape ",
+                 block.sizes(),
+                 ", which does not match its '",
+                 layout.form,
+                 "' block form (",
+                 layout.rows,
+                 " x ",
+                 layout.cols,
+                 " values per batch entry).");
+  }
+}
+
+NEML2DerivativeLayout
+NEML2ModelExecutor::derivativeLayout(const std::string & y, const std::string & x) const
+{
+  return neml2DerivativeLayout(model(), y, x);
+}
+
+int64_t
+NEML2ModelExecutor::outputEntrySize(const std::string & y) const
+{
+  const auto & names = model().output_names();
+  const auto i = std::distance(names.begin(), std::find(names.begin(), names.end(), y));
+  if (i == static_cast<std::ptrdiff_t>(names.size()))
+    mooseError("Trying to retrieve a non-existent NEML2 output variable '", y, "'.");
+  int64_t size = 1;
+  for (const auto s : model().output_sub_batch_shapes()[i])
+    size *= s;
+  for (const auto s : model().output_base_shapes()[i])
+    size *= s;
+  return size;
 }
 
 bool
@@ -380,7 +514,8 @@ NEML2ModelExecutor::evaluateTrial(const std::string & jump_input,
           key == jump_input ? local_jump.to(value.options()).reshape(value.sizes()) : value;
       inputs.emplace(key, input.defined() ? input.clone() : input);
     }
-    const auto [outputs, derivatives] = model().jacobian(inputs);
+    const auto [outputs, derivatives] =
+        model().jacobian(inputs, {traction_output + ":" + jump_input});
     const auto output = outputs.find(traction_output);
     const auto derivative_row = derivatives.find(traction_output);
     if (output == outputs.end() || derivative_row == derivatives.end())
@@ -562,7 +697,9 @@ NEML2ModelExecutor::execute()
     // Also recompute when the retained input derivative is no longer valid for the current batch
     // (e.g. after a mesh change resized the batch); otherwise a residual sweep would reuse a stale,
     // wrongly-sized derivative tensor and a retriever would index out of range.
-    const bool compute_derivative = !_retrieved_derivatives.empty() || !_derivative_valid;
+    // Skip it when no object retrieves an input derivative, so that a cpp-aoti artifact compiled
+    // without derivative graphs can be evaluated.
+    const bool compute_derivative = !_retrieved_derivatives.empty();
     auto success = solve(compute_derivative);
     if (success)
     {
@@ -595,9 +732,23 @@ NEML2ModelExecutor::fillInputs()
       uo->insertInto(_in);
     if (_manage_state_advance && !_state_committed)
       for (const auto & uo : _state_initializers)
+      {
         uo->insertInto(_state_vars);
+        // A sub-batched initial value arrives flattened, (batch, L): restore its entry shape
+        const auto & in_names = model().input_names();
+        const auto i = std::distance(
+            in_names.begin(), std::find(in_names.begin(), in_names.end(), uo->NEML2Name()));
+        if (i == static_cast<std::ptrdiff_t>(in_names.size()) ||
+            model().input_sub_batch_shapes()[i].empty())
+          continue;
+        auto & val = libmesh_map_find(_state_vars, uo->NEML2Name());
+        auto full = inputEntryShape(i);
+        full.insert(full.begin(), val.size(0));
+        val = val.reshape(full);
+      }
     for (const auto & uo : _param_gatherers)
       uo->insertInto(_model_params);
+    reshapeSubBatchedInputs();
 
     // Output material initial conditions are needed only at t == 0, when a retriever seeds its
     // output material property (moose_material_property_init) before the first solve has produced
@@ -646,7 +797,10 @@ NEML2ModelExecutor::fillInputs()
     // one whose leading dimensions (excluding its base shape) form this 2D batch.
     std::optional<std::pair<int64_t, int64_t>> active_batch_shape;
     const auto & in_names = model().input_names();
-    const auto & in_shapes = model().input_base_shapes();
+    // Per-entry shapes (*sub_batch, *base), so that sub-batch axes are not taken for batch axes
+    std::vector<std::vector<int64_t>> in_shapes;
+    for (const auto i : index_range(in_names))
+      in_shapes.push_back(inputEntryShape(i));
     for (const auto i : index_range(in_names))
     {
       const auto it = _in.find(in_names[i]);
@@ -854,7 +1008,7 @@ NEML2ModelExecutor::solve(bool compute_derivative)
 
     if (compute_derivative)
     {
-      auto [out, dout_din] = model().jacobian(_in);
+      auto [out, dout_din] = model().jacobian(_in, _derivative_specs);
       _out = std::move(out);
       _dout_din = std::move(dout_din);
     }
@@ -928,6 +1082,11 @@ NEML2ModelExecutor::extractOutputs(bool compute_derivative)
     // per-element memcpy off data_ptr() instead of per-qp at::Tensor ops.
     for (auto & [y, target] : _retrieved_outputs)
       target = _out[y].to(output_device()).contiguous();
+    if (!_output_shapes_checked)
+    {
+      checkOutputShapes();
+      _output_shapes_checked = true;
+    }
 
     // clear output unless we need it for on-device state advance
     if (!_manage_state_advance)
@@ -948,6 +1107,7 @@ NEML2ModelExecutor::extractOutputs(bool compute_derivative)
             target = source.to(output_device()).contiguous();
         }
       _dout_din.clear();
+      checkDerivativeShapes();
     }
 
     // Parameter derivatives are computed on every pass they are requested (see solve()), so
