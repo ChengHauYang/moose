@@ -1005,4 +1005,118 @@
       valgrind = none
     []
   []
+  [sub_batch]
+    requirement = 'The framework shall drive a NEML2 model whose variables carry a sub-batch axis (several values at every quadrature point), carrying a sub-batched state as a stateful RealEigenVector material property'
+    [eager]
+      detail = 'through the cpp-eager runtime, initialized from a MOOSE material, reproducing the closed-form backward-Euler result,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [derivative]
+      detail = 'including the derivative of a plain output with respect to a plain input through the implicit update of the sub-batched state,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = "NEML2/all/derivatives='y s' Postprocessors/dy_ds/type=ElementAverageMaterialProperty "
+                 "Postprocessors/dy_ds/mat_prop=dy/ds Outputs/file_base=sub_batch_derivative_out"
+      csvdiff = 'sub_batch_derivative_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_compile]
+      detail = 'after compiling the same model, with that derivative, to an AOTI artifact,'
+      type = RunCommand
+      command = 'env -u CXX neml2-compile --model model models/sub_batch_decay.i --device cpu --output-dir aoti_artifacts_sub_batch -d y:s'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti]
+      detail = 'through the cpp-aoti runtime with the same result,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model'
+      csvdiff = 'sub_batch_out.csv'
+      prereq = 'sub_batch/aoti_compile sub_batch/eager'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_derivative]
+      detail = 'and the same derivative,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = "NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model NEML2/all/derivatives='y s' "
+                 "Postprocessors/dy_ds/type=ElementAverageMaterialProperty "
+                 "Postprocessors/dy_ds/mat_prop=dy/ds Outputs/file_base=sub_batch_derivative_out"
+      csvdiff = 'sub_batch_derivative_out.csv'
+      prereq = 'sub_batch/aoti_compile sub_batch/derivative'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_length]
+      detail = 'and stop with an error when the material supplying the sub-batched history has the wrong length,'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = "Materials/x0/prop_value='1 2 3' AuxKernels/active=''"
+      expect_err = "NEML2 input 'x~1' is sub-batched with \(sub_batch, base\) shape \[4\], so it needs 4 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [undeclared]
+      detail = 'or when the cpp-eager runtime returns an output with a sub-batch axis that the NEML2 input file does not declare.'
+      type = RunException
+      input = 'sub_batch_undeclared.i'
+      expect_err = "NEML2 output 'y' was returned with shape \[16, 4\], which has a sub-batch axis the model did not report"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
+  [sub_batch_derivatives]
+    requirement = 'The framework shall provide the derivatives of a NEML2 model with sub-batched variables, as RealEigenVector or RealEigenMatrix material properties laid out by the block form NEML2 reports, with a sub-batched input supplied by an array variable, such that the Jacobian is correct for'
+    [eager]
+      detail = 'the cpp-eager runtime,'
+      type = PetscJacobianTester
+      input = 'sub_batch_coupled.i'
+      run_sim = true
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_compile]
+      detail = 'an AOTI artifact compiled with those derivatives'
+      type = RunCommand
+      command = 'env -u CXX neml2-compile --model model models/sub_batch_coupled.i --device cpu --output-dir aoti_artifacts_sub_batch_coupled -d p:u -d p:v -d a:u -d a:v -d c:u -d c:v'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti]
+      detail = 'evaluated through the cpp-aoti runtime,'
+      type = PetscJacobianTester
+      input = 'sub_batch_coupled.i'
+      cli_args = 'NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch_coupled/model'
+      run_sim = true
+      prereq = 'sub_batch_derivatives/aoti_compile'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [missing_pair]
+      detail = 'and stop with an error when a requested derivative was not compiled into the artifact,'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = "NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model NEML2/all/derivatives='y x~1'"
+      expect_err = 'The NEML2 model does not provide the derivative of y with respect to x~1'
+      prereq = 'sub_batch/aoti_compile'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_count]
+      detail = 'or when the array variable supplying a sub-batched input has the wrong number of components.'
+      type = RunException
+      input = 'sub_batch_coupled.i'
+      cli_args = 'Variables/u/components=2'
+      expect_err = "The NEML2 input 'u' is sub-batched with 3 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
 []
