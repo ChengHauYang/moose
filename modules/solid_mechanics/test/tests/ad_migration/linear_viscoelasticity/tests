@@ -1,9 +1,9 @@
 [Tests]
-  issues = '#9412'
-  design = '/GeneralizedKelvinVoigtModel.md /GeneralizedMaxwellModel.md'
+  issues = '#9412 #33415'
 
   [kelvin_voigt_creep]
     type = CSVDiff
+    design = '/ADGeneralizedKelvinVoigtModel.md /ADComputeLinearViscoelasticStress.md'
     input = ad_kelvin_voigt_small_strain.i
     csvdiff = ad_kelvin_voigt_small_strain_out.csv
     requirement = 'The AD generalized Kelvin-Voigt model shall exhibit observable creep strain '
@@ -12,21 +12,24 @@
   []
   [kelvin_voigt_jacobian]
     type = PetscJacobianTester
+    design = '/ADGeneralizedKelvinVoigtModel.md /ADComputeLinearViscoelasticStress.md'
     input = ad_kelvin_voigt_jacobian.i
     run_sim = True
     ratio_tol = 1e-7
-    # difference_tol is the absolute Frobenius norm ||J - J_fd||_F.  At the
-    # 10 MPa load level used here this norm is O(1e7) even when the ratio
-    # ||J - J_fd||_F / ||J||_F is machine-precision small (~1e-11).  The ratio
-    # is the meaningful correctness criterion; difference_tol is set large
-    # enough to never be the binding constraint.
-    difference_tol = 1e10
+    # difference_tol is the absolute Frobenius norm ||J - J_fd||_F.  The
+    # measured value is at most 0.08 at the 0.1% prescribed axial strain even
+    # when the ratio ||J - J_fd||_F / ||J||_F is machine-precision small
+    # (~1e-11).  The ratio is the meaningful correctness criterion; 1.0 leaves
+    # margin above the measured difference while still catching large absolute
+    # regressions.
+    difference_tol = 1.0
     requirement = 'The AD generalized Kelvin-Voigt model shall provide an exact Jacobian for the '
-                  'displacement residual under a transient Neumann load with creep history, '
-                  'including steps after the first where viscous history is updated.'
+                  'displacement residual under a transient prescribed axial displacement with creep '
+                  'history, including steps after the first where viscous history is updated.'
   []
   [maxwell_relaxation]
     type = CSVDiff
+    design = '/ADGeneralizedMaxwellModel.md /ADComputeLinearViscoelasticStress.md'
     input = ad_maxwell_small_strain.i
     csvdiff = ad_maxwell_small_strain_out.csv
     requirement = 'The AD generalized Maxwell model shall exhibit observable stress relaxation '
@@ -35,19 +38,51 @@
   []
   [maxwell_jacobian]
     type = PetscJacobianTester
+    design = '/ADGeneralizedMaxwellModel.md /ADComputeLinearViscoelasticStress.md'
     input = ad_maxwell_jacobian.i
     run_sim = True
     ratio_tol = 1e-7
-    # difference_tol: same reasoning as kelvin_voigt_jacobian above.
-    # The stress scale here is O(1e7) Pa, so the absolute Frobenius difference
-    # is large even though the ratio is ~1e-11.  ratio_tol certifies correctness.
-    difference_tol = 1e10
+    # difference_tol: same reasoning as kelvin_voigt_jacobian above.  The
+    # measured absolute Frobenius difference is at most 0.09 even though the
+    # ratio is ~1e-11.  ratio_tol certifies correctness.
+    difference_tol = 1.0
     requirement = 'The AD generalized Maxwell model shall provide an exact Jacobian for the '
                   'displacement residual under a transient fixed-strain relaxation with creep '
                   'history, including steps after the first where viscous history is updated.'
   []
+  [kelvin_voigt_incremental_jacobian]
+    type = PetscJacobianTester
+    design = '/ADGeneralizedKelvinVoigtModel.md /ADLinearViscoelasticStressUpdate.md '
+             '/ADComputeMultipleInelasticStress.md'
+    input = ad_kelvin_voigt_incremental_jacobian.i
+    run_sim = True
+    ratio_tol = 1e-7
+    # Measured absolute Frobenius difference is at most 0.11; ratio_tol is the
+    # correctness criterion.
+    difference_tol = 1.0
+    requirement = 'The AD generalized Kelvin-Voigt model shall provide an exact Jacobian for the '
+                  'displacement residual through an incremental small-strain stress update with a '
+                  'prescribed axial displacement, including steps after the first where viscous '
+                  'history is updated.'
+  []
+  [maxwell_incremental_jacobian]
+    type = PetscJacobianTester
+    design = '/ADGeneralizedMaxwellModel.md /ADLinearViscoelasticStressUpdate.md '
+             '/ADComputeMultipleInelasticStress.md'
+    input = ad_maxwell_incremental_jacobian.i
+    run_sim = True
+    ratio_tol = 1e-7
+    # Measured absolute Frobenius difference is at most 0.10; ratio_tol is the
+    # correctness criterion.
+    difference_tol = 1.0
+    requirement = 'The AD generalized Maxwell model shall provide an exact Jacobian for the '
+                  'displacement residual through an incremental small-strain stress update with a '
+                  'prescribed axial displacement, including steps after the first where viscous '
+                  'history is updated.'
+  []
   [kelvin_voigt_driving_eigenstrain_error]
     type = RunException
+    design = '/ADGeneralizedKelvinVoigtModel.md'
     input = ad_kelvin_voigt_driving_error.i
     expect_err = 'driving_eigenstrain is not yet supported for the AD viscoelastic workflow'
     requirement = 'The AD generalized Kelvin-Voigt model shall emit an informative error when '
@@ -56,6 +91,7 @@
   []
   [maxwell_driving_eigenstrain_error]
     type = RunException
+    design = '/ADGeneralizedMaxwellModel.md'
     input = ad_maxwell_driving_error.i
     expect_err = 'driving_eigenstrain is not yet supported for the AD viscoelastic workflow'
     requirement = 'The AD generalized Maxwell model shall emit an informative error when '

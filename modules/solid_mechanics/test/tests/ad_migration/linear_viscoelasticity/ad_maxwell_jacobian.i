@@ -54,7 +54,16 @@
     boundary = back
     value = 0
   []
-  # disp_x is free on left so the Jacobian tester sees nonzero dofs in all directions
+  # Prescribe both axial ends so the block carries a nonzero axial strain.
+  # Keeping the load as Dirichlet displacement (rather than Neumann traction)
+  # keeps the residual bounded when -snes_force_iteration drives extra Newton
+  # steps past convergence.
+  [fix_x]
+    type = DirichletBC
+    variable = disp_x
+    boundary = left
+    value = 0
+  []
   [disp]
     type = DirichletBC
     variable = disp_x

@@ -1,5 +1,7 @@
 # PetscJacobianTester input for ADGeneralizedKelvinVoigtModel + ADComputeLinearViscoelasticStress.
-# Uses the same geometry and loading as ad_kelvin_voigt_small_strain.i.
+# Uses the same geometry and material as ad_kelvin_voigt_small_strain.i, with a
+# prescribed axial displacement instead of the value test's traction so forced
+# Newton iterations keep a bounded residual.
 # The test runs at least 3 steps (num_steps = 4) so the viscous history update
 # (skipped on step 1) is exercised before the Jacobian check.
 
@@ -55,8 +57,16 @@
     boundary = back
     value = 0
   []
-  # Prescribed displacement (not Neumann) keeps the residual bounded when
-  # -snes_force_iteration drives extra Newton steps past convergence.
+  # Prescribe both axial ends so the block carries a nonzero axial strain.
+  # Keeping the load as Dirichlet displacement (rather than Neumann traction)
+  # keeps the residual bounded when -snes_force_iteration drives extra Newton
+  # steps past convergence.
+  [fix_x]
+    type = DirichletBC
+    variable = disp_x
+    boundary = left
+    value = 0
+  []
   [disp_x]
     type = DirichletBC
     variable = disp_x
