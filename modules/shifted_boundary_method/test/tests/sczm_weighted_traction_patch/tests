@@ -1,0 +1,90 @@
+[Tests]
+  design = 'syntax/Physics/SolidMechanics/ShiftedCohesiveZone/index.md'
+  issues = '#33666'
+  # Every test compares the PK1 stress extremes against the exact constant stress of common.i. The
+  # golds are symlinks to gold/action.csv, which holds that analytic stress rather than a computed
+  # solution. With one material the stress matches it to about 3e-7 relative, the finite-strain
+  # perturbation of the dead load at s / E = 1e-7. With the 1000 times contrast the Green-Lagrange
+  # strain of the stiff block, about 1e-10, keeps about 2e-6 of its relative digits, and the
+  # stress matches to about 4e-6 relative; rel_err = 2e-5 leaves a margin of five over that. Without
+  # the directional correction the stress is off by 0.3 to 1.5 relative.
+  [patch]
+    requirement = 'The system shall reproduce exactly a constant stress across a total-Lagrangian '
+                  'shifted cohesive zone with weighted traction stabilization on an inclined '
+                  'interface that the mesh does not fit, whatever the side weights, by'
+    [one_material]
+      type = CSVDiff
+      input = 'common.i action.i'
+      cli_args = 'Outputs/file_base=action'
+      csvdiff = 'action.csv'
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      # See kokkos_shifted_interface/tests for why recovery is disabled for Kokkos interfaces
+      recover = false
+      detail = 'reproducing it between blocks of one material,'
+    []
+    [contrast]
+      type = CSVDiff
+      input = 'common.i action.i'
+      cli_args = 'contrast=1000 Outputs/file_base=action_contrast'
+      csvdiff = 'action_contrast.csv'
+      rel_err = 2e-5
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing it between blocks whose stiffness differs by a factor of 1000, for which '
+               'the automatic weights put almost all weight on the soft side,'
+    []
+    [contrast_recovery]
+      type = CSVDiff
+      input = 'common.i action.i'
+      cli_args = 'contrast=1000 stress_recovery=element_linear '
+                 'Outputs/file_base=action_contrast_recovery'
+      csvdiff = 'action_contrast_recovery.csv'
+      rel_err = 2e-5
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing it with the bulk stress recovered by a linear fit over each element,'
+    []
+    [arithmetic]
+      type = CSVDiff
+      input = 'common.i arithmetic.i'
+      cli_args = 'contrast=1000 Outputs/file_base=arithmetic_contrast'
+      csvdiff = 'arithmetic_contrast.csv'
+      rel_err = 2e-5
+      allow_test_objects = true
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing it with equal side weights in place of the automatic ones,'
+    []
+    [no_correction]
+      type = CheckFiles
+      input = 'common.i action.i'
+      cli_args = 'contrast=1000 '
+                 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/directional_correction=false '
+                 'Outputs/file_base=no_correction'
+      check_files = 'no_correction.csv'
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'computing the stress without the directional correction, which evaluates the '
+               'traction on the surrogate interface rather than the true one,'
+    []
+    [no_correction_compare]
+      type = RunCommand
+      command = 'python3 ../../../../../python/mooseutils/csvdiff.py '
+                'no_correction.csv gold/action.csv --relative-tolerance 2e-5'
+      # csvdiff exits with 1 when the files differ
+      expect_exit_code = 1
+      prereq = 'patch/no_correction'
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      restep = false
+      valgrind = none
+      detail = 'and not reproducing it without the directional correction.'
+    []
+  []
+[]
