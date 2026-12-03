@@ -198,6 +198,14 @@ protected:
   void findTrialTractionProvider();
   void initializeRecovery();
 
+  /**
+   * Host hook called once, after the first prepass has filled the host copies of
+   * _stabilization_beta and _primary_weight and before they are validated, stored for restart,
+   * and used by any traction. A derived class may rewrite both arrays in place, e.g. to compare
+   * another weighting against the automatic one; the caller copies them back to the device.
+   */
+  virtual void adjustStabilizationParameters() {}
+
   const unsigned int _ndisp;
   /// Total-Lagrangian kinematics; small strain keeps the identity deformation gradient and rotation
   const bool _finite_strain;

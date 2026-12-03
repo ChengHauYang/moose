@@ -407,9 +407,9 @@ TEST(SCZMGeneralizedRobinSolverTest, UndamagedRootOfNonmonotoneRobinOperator)
 {
   // k / beta = 10 makes j + f(j) / beta non-monotone, with a local maximum 2.513 at j = 0.384 and a
   // local minimum 1.177 at j = 1.042, so the right-hand side 1.5 has the roots 0.148, 0.765, and
-  // 1.498. Newton started at the shifted jump 1.5 converges to the root 1.498 past the peak traction
-  // at j = 0.5 / sqrt(2) = 0.354, whereas the undamaged root 0.148 is the one reached by loading
-  // from zero.
+  // 1.498. Newton started at the shifted jump 1.5 converges to the root 1.498 past the peak
+  // traction at j = 0.5 / sqrt(2) = 0.354, whereas the undamaged root 0.148 is the one reached by
+  // loading from zero.
   ExponentialSofteningLaw law;
   law.stiffness = 10.0;
   law.opening_scale = 0.5;
@@ -551,4 +551,42 @@ TEST(SCZMGeneralizedRobinSolverTest, NormalStiffnessAndAutomaticStabilization)
   const auto equal = automaticStabilization(5.0, 0.5, 100.0, 0.25, 100.0, 0.25);
   EXPECT_DOUBLE_EQ(equal.primary_weight, 0.5);
   EXPECT_DOUBLE_EQ(equal.beta, 1000.0);
+}
+
+TEST(SCZMGeneralizedRobinSolverTest, AutomaticStabilizationStructure)
+{
+  // Side scales a_p = 100 * 0.5 / 0.25 = 200 and a_n = 300 * 0.5 / 0.5 = 300, as above
+  const Real gamma = 5.0;
+  const Real a_p = 200.0;
+  const Real a_n = 300.0;
+  const auto parameters = automaticStabilization(gamma, 0.5, 100.0, 0.25, 300.0, 0.5);
+
+  // Relabeling the sides swaps the weights and keeps beta, so the stabilized traction does not
+  // depend on which side the mesh calls primary
+  const auto swapped = automaticStabilization(gamma, 0.5, 300.0, 0.5, 100.0, 0.25);
+  EXPECT_DOUBLE_EQ(swapped.primary_weight, 1.0 - parameters.primary_weight);
+  EXPECT_DOUBLE_EQ(swapped.beta, parameters.beta);
+
+  // The weights minimize S(w) = w^2 a_p + (1 - w)^2 a_n, whose minimum a_p a_n / (a_p + a_n) is the
+  // series stiffness, and beta = 2 gamma S(w_p). Moving w by 1e-3 raises S by
+  // (a_p + a_n) * 1e-6 = 5e-4, far above the rounding of S near 120.
+  const auto weighted_sum = [a_p, a_n](const Real w)
+  { return w * w * a_p + (1.0 - w) * (1.0 - w) * a_n; };
+  const Real w_p = parameters.primary_weight;
+  EXPECT_DOUBLE_EQ(parameters.beta, 2.0 * gamma * weighted_sum(w_p));
+  EXPECT_GT(weighted_sum(w_p + 1e-3), weighted_sum(w_p));
+  EXPECT_GT(weighted_sum(w_p - 1e-3), weighted_sum(w_p));
+
+  // Scaling both moduli scales beta and keeps the weights, so the weights are dimensionless and
+  // beta carries the units of a_p and a_n
+  const auto scaled = automaticStabilization(gamma, 0.5, 1e3 * 100.0, 0.25, 1e3 * 300.0, 0.5);
+  EXPECT_DOUBLE_EQ(scaled.primary_weight, parameters.primary_weight);
+  EXPECT_NEAR(scaled.beta, 1e3 * parameters.beta, 1e-12 * scaled.beta);
+
+  // At a contrast of 1e6 the soft side carries the traction and beta tends to 2 gamma a_soft,
+  // capped by the soft side rather than the stiff one. Both deviations are 1 / (1 + 1e6), so a
+  // relative tolerance of 2e-6 admits the leading term.
+  const auto contrast = automaticStabilization(gamma, 0.5, 100.0, 0.25, 1e6 * 200.0, 0.5);
+  EXPECT_NEAR(contrast.primary_weight, 1.0, 2e-6);
+  EXPECT_NEAR(contrast.beta, 2.0 * gamma * a_p, 2e-6 * contrast.beta);
 }

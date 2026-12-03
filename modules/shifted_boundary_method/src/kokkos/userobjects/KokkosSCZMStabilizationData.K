@@ -352,12 +352,15 @@ KokkosSCZMStabilizationData::ensurePrepared(const bool need_tangents)
   {
     dispatch();
     _stabilization_beta.copyToHost();
+    _primary_weight.copyToHost();
+    adjustStabilizationParameters();
+    _stabilization_beta.copyToDevice();
+    _primary_weight.copyToDevice();
     for (const auto i : index_range(_stabilization_beta))
       if (!(_stabilization_beta(i) > 0.0) || !std::isfinite(_stabilization_beta(i)))
         mooseError("SCZM stabilization beta must be finite and positive; check the normal "
                    "directional bulk tangents and adjacent element volumes.");
     _restartable_stabilization_beta.assign(_stabilization_beta.begin(), _stabilization_beta.end());
-    _primary_weight.copyToHost();
     _restartable_primary_weight.assign(_primary_weight.begin(), _primary_weight.end());
     _beta_initialized = true;
   }
