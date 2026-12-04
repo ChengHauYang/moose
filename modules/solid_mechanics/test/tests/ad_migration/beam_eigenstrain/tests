@@ -27,15 +27,15 @@
     issues = '#10313'
   []
   [ad_beam_action_unsupported_model]
-    requirement = 'The system shall report the supported beam settings when automatic differentiation is requested for'
+    requirement = 'The system shall report unsupported line-element configurations when automatic differentiation is requested for'
     design = 'syntax/Physics/SolidMechanics/LineElement/QuasiStatic/index.md'
-    issues = '#10313'
-    [truss]
+    issues = '#10313 #33415'
+    [truss_rotations]
       type = RunException
       input = 'ad_thermal_beam_action_jac.i'
       cli_args = 'Physics/SolidMechanics/LineElement/QuasiStatic/beam/truss=true'
       expect_err = 'Automatic differentiation requires a beam with small strains'
-      detail = 'a truss.'
+      detail = 'a truss with rotations.'
     []
     [finite_strain]
       type = RunException

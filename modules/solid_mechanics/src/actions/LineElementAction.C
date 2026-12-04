@@ -43,7 +43,7 @@ LineElementAction::validParams()
       "Set to true if the line elements are truss elements instead of the default beam elements.");
   params.addParam<bool>("use_automatic_differentiation",
                         false,
-                        "Use automatic differentiation for beams with small strains, small "
+                        "Use automatic differentiation for elastic trusses or beams with small strains, "
                         "rotations, and no inertia.");
   params.addParam<bool>("add_variables",
                         false,
@@ -254,12 +254,16 @@ LineElementAction::LineElementAction(const InputParameters & params)
 
   if (getParam<bool>("use_automatic_differentiation"))
   {
-    if (_truss || _strain_type != Strain::SMALL || _rotation_type != Strain::SMALL ||
-        _dynamic_consistent_inertia || _dynamic_nodal_translational_inertia ||
-        _dynamic_nodal_rotational_inertia)
+    if ((!_truss &&
+         (_strain_type != Strain::SMALL || _rotation_type != Strain::SMALL ||
+          _dynamic_consistent_inertia || _dynamic_nodal_translational_inertia ||
+          _dynamic_nodal_rotational_inertia)) ||
+        (_truss &&
+         (isParamValid("rotations") || _dynamic_consistent_inertia ||
+          _dynamic_nodal_translational_inertia || _dynamic_nodal_rotational_inertia)))
       paramError("use_automatic_differentiation",
                  "Automatic differentiation requires a beam with small strains, small rotations, "
-                 "and no inertia.");
+                 "and no inertia, or an elastic truss with no rotations or inertia.");
 
     if (!_save_in.empty() || !_diag_save_in.empty())
       paramError("use_automatic_differentiation",
@@ -634,7 +638,10 @@ LineElementAction::actAddKernels()
   else
   {
     // Add StressDivergenceTensorsTruss kernels
-    auto params = _factory.getValidParams("StressDivergenceTensorsTruss");
+    const std::string kernel_type = getParam<bool>("use_automatic_differentiation")
+                                        ? "ADStressDivergenceTensorsTruss"
+                                        : "StressDivergenceTensorsTruss";
+    auto params = _factory.getValidParams(kernel_type);
     params.applyParameters(parameters(), {"use_displaced_mesh", "save_in", "diag_save_in"});
     params.set<bool>("use_displaced_mesh") = true;
 
@@ -649,7 +656,7 @@ LineElementAction::actAddKernels()
       if (_diag_save_in.size() == _ndisp)
         params.set<std::vector<AuxVariableName>>("diag_save_in") = {_diag_save_in[i]};
 
-      _problem->addKernel("StressDivergenceTensorsTruss", kernel_name, params);
+      _problem->addKernel(kernel_type, kernel_name, params);
     }
   }
 }

@@ -13,16 +13,17 @@
 
 // Forward Declarations
 
-class TrussMaterial : public Material
+template <bool is_ad>
+class TrussMaterialTempl : public Material
 {
 public:
   static InputParameters validParams();
 
-  TrussMaterial(const InputParameters & parameters);
+  TrussMaterialTempl(const InputParameters & parameters);
 
 protected:
-  virtual void initQpStatefulProperties();
-  virtual void computeProperties();
+  virtual void initQpStatefulProperties() override;
+  virtual void computeProperties() override;
 
   virtual void computeQpStrain() = 0;
   virtual void computeQpStress() = 0;
@@ -34,13 +35,20 @@ protected:
 
   /// Number of displacement variables
   unsigned int _ndisp;
-  const VariableValue & _youngs_modulus;
+  const GenericVariableValue<is_ad> & _youngs_modulus;
 
-  MaterialProperty<Real> & _total_stretch;
-  MaterialProperty<Real> & _elastic_stretch;
-  MaterialProperty<Real> & _axial_stress;
-  MaterialProperty<Real> & _e_over_l;
+  GenericMaterialProperty<Real, is_ad> & _total_stretch;
+  GenericMaterialProperty<Real, is_ad> & _elastic_stretch;
+  GenericMaterialProperty<Real, is_ad> & _axial_stress;
+  GenericMaterialProperty<Real, is_ad> & _e_over_l;
+  GenericMaterialProperty<RealVectorValue, is_ad> & _current_direction;
 
   Real _origin_length;
-  Real _current_length;
+  GenericReal<is_ad> _current_length;
+
+  /// AD nodal displacement values requested before the threaded element loop
+  std::vector<const ADVariableValue *> _ad_disp_dof_values;
 };
+
+using TrussMaterial = TrussMaterialTempl<false>;
+using ADTrussMaterial = TrussMaterialTempl<true>;

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "ADKernel.h"
 #include "Kernel.h"
 
 // Forward Declarations
@@ -51,4 +52,24 @@ private:
 
   const VariableValue & _area;
   const std::vector<RealGradient> * _orientation;
+};
+
+class ADStressDivergenceTensorsTruss : public ADKernel
+{
+public:
+  static InputParameters validParams();
+
+  ADStressDivergenceTensorsTruss(const InputParameters & parameters);
+
+protected:
+  virtual void computeResidual() override;
+  virtual void computeResidualsForJacobian() override;
+  virtual ADReal computeQpResidual() override { return 0.0; }
+
+private:
+  const std::string _base_name;
+  const GenericMaterialProperty<Real, true> & _axial_stress;
+  const GenericMaterialProperty<RealVectorValue, true> & _current_direction;
+  const ADVariableValue & _area;
+  const unsigned int _component;
 };
