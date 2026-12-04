@@ -1,7 +1,8 @@
 # Weighted traction shifted cohesive zone of common.i with equal side weights. The objects that
 # action.i adds are written out one by one so that the prepass data object can be the test-only
 # KokkosSCZMArithmeticStabilizationData, which replaces the automatic side weights and beta by
-# w = 1/2 and beta = gamma (a_p + a_n) / 2.
+# w = 1/2 and beta = gamma (a_p + a_n) / 2. Its side_weights and beta_mean parameters restore one
+# of the two automatic choices at a time.
 
 [InterfaceKernels]
   [sczm_x]
