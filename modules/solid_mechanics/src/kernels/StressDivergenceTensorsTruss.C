@@ -15,7 +15,10 @@
 #include "MooseVariable.h"
 #include "SystemBase.h"
 
+#include <array>
+
 registerMooseObject("SolidMechanicsApp", StressDivergenceTensorsTruss);
+registerMooseObject("SolidMechanicsApp", ADStressDivergenceTensorsTruss);
 
 InputParameters
 StressDivergenceTensorsTruss::validParams()
@@ -155,4 +158,55 @@ StressDivergenceTensorsTruss::computeOffDiagJacobian(const unsigned int jvar_num
     {
     }
   }
+}
+
+InputParameters
+ADStressDivergenceTensorsTruss::validParams()
+{
+  InputParameters params = ADKernel::validParams();
+  params.addClassDescription("AD kernel for truss elements");
+  params.addRequiredParam<unsigned int>("component",
+                                        "An integer corresponding to the direction "
+                                        "the variable this kernel acts in. (0 for x, "
+                                        "1 for y, 2 for z)");
+  params.addCoupledVar("displacements",
+                       "The string of displacements suitable for the problem statement");
+  params.addCoupledVar("area", "Cross-sectional area of truss element");
+  params.addParam<std::string>("base_name", "Material property base name");
+  params.suppressParameter<std::vector<AuxVariableName>>("save_in");
+  params.suppressParameter<std::vector<AuxVariableName>>("diag_save_in");
+  params.set<bool>("use_displaced_mesh") = true;
+  return params;
+}
+
+ADStressDivergenceTensorsTruss::ADStressDivergenceTensorsTruss(const InputParameters & parameters)
+  : ADKernel(parameters),
+    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
+    _axial_stress(getGenericMaterialProperty<Real, true>(_base_name + "axial_stress")),
+    _current_direction(
+        getGenericMaterialProperty<RealVectorValue, true>(_base_name + "current_direction")),
+    _area(adCoupledValue("area")),
+    _component(getParam<unsigned int>("component"))
+{
+}
+
+void
+ADStressDivergenceTensorsTruss::computeResidual()
+{
+  mooseAssert(_var.dofIndices().size() == 2, "Truss element has and only has two nodes.");
+
+  const ADReal force = _axial_stress[0] * _area[0] * _current_direction[0](_component);
+  std::array<Real, 2> residuals = {-MetaPhysicL::raw_value(force), MetaPhysicL::raw_value(force)};
+  addResiduals(_assembly, residuals, _var.dofIndices(), _var.scalingFactor());
+}
+
+void
+ADStressDivergenceTensorsTruss::computeResidualsForJacobian()
+{
+  mooseAssert(_var.dofIndices().size() == 2, "Truss element has and only has two nodes.");
+
+  _residuals.assign(2, 0.0);
+  const ADReal force = _axial_stress[0] * _area[0] * _current_direction[0](_component);
+  _residuals[0] = -force;
+  _residuals[1] = force;
 }

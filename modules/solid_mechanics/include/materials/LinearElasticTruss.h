@@ -11,20 +11,27 @@
 
 #include "TrussMaterial.h"
 
-class LinearElasticTruss : public TrussMaterial
+template <bool is_ad>
+class LinearElasticTrussTempl : public TrussMaterialTempl<is_ad>
 {
 public:
   static InputParameters validParams();
 
-  LinearElasticTruss(const InputParameters & parameters);
+  LinearElasticTrussTempl(const InputParameters & parameters);
 
 protected:
-  virtual void computeQpStrain();
-  virtual void computeQpStress();
+  virtual void computeQpStrain() override;
+  virtual void computeQpStress() override;
+
+  usingMaterialMembers;
 
 private:
-  const VariableValue & _T;
+  const GenericVariableValue<is_ad> & _T;
 
-  Real _T0;
-  Real _thermal_expansion_coeff;
+  const Real _T0;
+  const Real _thermal_expansion_coeff;
+
 };
+
+using LinearElasticTruss = LinearElasticTrussTempl<false>;
+using ADLinearElasticTruss = LinearElasticTrussTempl<true>;
