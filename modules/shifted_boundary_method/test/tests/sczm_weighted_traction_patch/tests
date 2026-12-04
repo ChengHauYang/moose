@@ -11,7 +11,8 @@
   # compares the interface state at every quadrature point against gold/interface_qp_0001.csv,
   # which holds the exact values: T = T_h = sigma N, the jump j that the traction-separation law
   # assigns to sigma N, and the beta and weight of the 1000 times contrast; the coordinates are
-  # those of the quadrature points. They match to about 4e-7 relative.
+  # those of the quadrature points. They match to about 4e-7 relative. The interface test without
+  # stabilization compares the PK1 traction against the same exact sigma N.
   [patch]
     requirement = 'The system shall reproduce exactly a constant stress across a total-Lagrangian '
                   'shifted cohesive zone with weighted traction stabilization on an inclined '
@@ -66,6 +67,22 @@
       detail = 'reproducing at every interface quadrature point the exact traction sigma N, both as '
                'the stabilized traction and as the weighted bulk traction, and the cohesive jump '
                'that the traction-separation law assigns to it,'
+    []
+    [interface_no_stabilization]
+      type = CSVDiff
+      input = 'common.i action.i interface_traction_sampler.i'
+      cli_args = 'contrast=1000 Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization=none '
+                 'Outputs/file_base=interface_no_stabilization'
+      csvdiff = 'interface_no_stabilization_tsl_0001.csv'
+      rel_err = 2e-5
+      allow_test_objects = true
+      # The sampler reads the interface faces of one process only
+      max_parallel = 1
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing the exact traction sigma N at every interface quadrature point without '
+               'stabilization,'
     []
     [arithmetic]
       type = CSVDiff
