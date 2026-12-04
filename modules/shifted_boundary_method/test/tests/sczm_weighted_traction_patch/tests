@@ -7,7 +7,11 @@
   # perturbation of the dead load at s / E = 1e-7. With the 1000 times contrast the Green-Lagrange
   # strain of the stiff block, about 1e-10, keeps about 2e-6 of its relative digits, and the
   # stress matches to about 4e-6 relative; rel_err = 2e-5 leaves a margin of five over that. Without
-  # the directional correction the stress is off by 0.3 to 1.5 relative.
+  # the directional correction the stress is off by 0.3 to 1.5 relative. The interface test instead
+  # compares the interface state at every quadrature point against gold/interface_qp_0001.csv,
+  # which holds the exact values: T = T_h = sigma N, the jump j that the traction-separation law
+  # assigns to sigma N, and the beta and weight of the 1000 times contrast; the coordinates are
+  # those of the quadrature points. They match to about 4e-7 relative.
   [patch]
     requirement = 'The system shall reproduce exactly a constant stress across a total-Lagrangian '
                   'shifted cohesive zone with weighted traction stabilization on an inclined '
@@ -46,6 +50,22 @@
       compute_devices = 'cpu cuda xpu'
       recover = false
       detail = 'reproducing it with the bulk stress recovered by a linear fit over each element,'
+    []
+    [interface]
+      type = CSVDiff
+      input = 'common.i action.i interface_sampler.i'
+      cli_args = 'contrast=1000 Outputs/file_base=interface'
+      csvdiff = 'interface_qp_0001.csv'
+      rel_err = 2e-5
+      allow_test_objects = true
+      # The sampler reads the interface faces of one process only
+      max_parallel = 1
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing at every interface quadrature point the exact traction sigma N, both as '
+               'the stabilized traction and as the weighted bulk traction, and the cohesive jump '
+               'that the traction-separation law assigns to it,'
     []
     [arithmetic]
       type = CSVDiff
