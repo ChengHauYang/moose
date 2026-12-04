@@ -57,7 +57,34 @@
       capabilities = kokkos
       compute_devices = 'cpu cuda xpu'
       recover = false
-      detail = 'reproducing it with equal side weights in place of the automatic ones,'
+      detail = 'reproducing it with equal side weights and the arithmetic mean of the side scales '
+               'in beta in place of the automatic weights and harmonic mean,'
+    []
+    [equal_weights_harmonic_beta]
+      type = CSVDiff
+      input = 'common.i arithmetic.i'
+      cli_args = 'contrast=1000 UserObjects/stabilization_data/beta_mean=harmonic '
+                 'Outputs/file_base=equal_weights_harmonic_beta'
+      csvdiff = 'equal_weights_harmonic_beta.csv'
+      rel_err = 2e-5
+      allow_test_objects = true
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing it with equal side weights but the harmonic mean in beta,'
+    []
+    [automatic_weights_arithmetic_beta]
+      type = CSVDiff
+      input = 'common.i arithmetic.i'
+      cli_args = 'contrast=1000 UserObjects/stabilization_data/side_weights=automatic '
+                 'Outputs/file_base=automatic_weights_arithmetic_beta'
+      csvdiff = 'automatic_weights_arithmetic_beta.csv'
+      rel_err = 2e-5
+      allow_test_objects = true
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'reproducing it with the automatic side weights but the arithmetic mean in beta,'
     []
     [no_correction]
       type = CheckFiles
