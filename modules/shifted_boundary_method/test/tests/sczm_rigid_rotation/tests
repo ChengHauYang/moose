@@ -1,0 +1,38 @@
+[Tests]
+  design = 'syntax/Physics/SolidMechanics/ShiftedCohesiveZone/index.md'
+  issues = '#33666'
+  # The golds hold the rotation invariants of rotation.i at t = 1, the stretched state before any
+  # rotation, in every later row (15 to 90 degrees), so they state frame indifference rather than
+  # record a computed history. The computed rows match them to about 2e-11 relative, the level the
+  # nonlinear tolerance leaves; rel_err = 1e-8 leaves a wide margin for rounding on other devices
+  # while staying far below the 3e-3 by which the two stabilizations already differ at t = 1.
+  [rotation]
+    requirement = 'The system shall keep the stress and the reaction of a stretched total-Lagrangian '
+                  'shifted cohesive zone on an interface that the mesh does not fit unchanged under '
+                  'a superposed rigid rotation of 90 degrees'
+    [weighted_traction]
+      type = CSVDiff
+      input = 'rotation.i'
+      cli_args = 'Outputs/file_base=rotation'
+      csvdiff = 'rotation.csv'
+      rel_err = 1e-8
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      # See kokkos_shifted_interface/tests for why recovery is disabled for Kokkos interfaces
+      recover = false
+      detail = 'with weighted traction stabilization and'
+    []
+    [no_stabilization]
+      type = CSVDiff
+      input = 'rotation.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization=none '
+                 'Outputs/file_base=rotation_none'
+      csvdiff = 'rotation_none.csv'
+      rel_err = 1e-8
+      capabilities = kokkos
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+      detail = 'without stabilization.'
+    []
+  []
+[]
