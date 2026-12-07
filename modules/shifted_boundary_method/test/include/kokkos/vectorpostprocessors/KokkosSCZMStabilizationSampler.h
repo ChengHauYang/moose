@@ -19,7 +19,7 @@ class KokkosSCZMStabilizationData;
  * T_h = w_p P_p N + (1 - w_p) P_n N, the stabilized traction T = f(j), and the auxiliary jump j of
  * the Robin equation beta (j - J_d) + f(j) = T_h, all in global components. The Robin defect
  * j - J_d = (T_h - T) / beta follows from these. The values are those of the last residual
- * evaluation. Serial only.
+ * evaluation. Rows are ordered by primary element ID, face side, and quadrature point. Serial only.
  */
 class KokkosSCZMStabilizationSampler : public GeneralVectorPostprocessor
 {

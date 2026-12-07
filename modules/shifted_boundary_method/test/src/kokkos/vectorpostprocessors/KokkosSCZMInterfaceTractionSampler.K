@@ -9,6 +9,9 @@
 
 #include "KokkosSCZMInterfaceTractionSampler.h"
 
+#include <algorithm>
+#include <tuple>
+
 registerKokkosInterfaceUserObject("ShiftedBoundaryMethodTestApp",
                                   KokkosSCZMInterfaceTractionSampler);
 
@@ -69,10 +72,20 @@ KokkosSCZMInterfaceTractionSampler::finalize()
   for (auto * vector : _traction)
     vector->clear();
 
+  // The face cache order follows an unordered set of boundary elements, whose iteration order
+  // differs between standard libraries, so the rows follow the primary element ID and side instead
+  std::vector<const Moose::Kokkos::InterfaceFaceRecord *> ordered_faces;
   for (const auto & face : kokkosInterfaceFaces())
-    for (const auto qp : make_range(face.n_qps))
+    ordered_faces.push_back(&face);
+  std::sort(ordered_faces.begin(),
+            ordered_faces.end(),
+            [](const auto * const a, const auto * const b)
+            { return std::tie(a->elem_id, a->side) < std::tie(b->elem_id, b->side); });
+
+  for (const auto * const face : ordered_faces)
+    for (const auto qp : make_range(face->n_qps))
     {
-      const auto index = face.qp_map_offset + qp;
+      const auto index = face->qp_map_offset + qp;
       _x.push_back(_qp_points[index](0));
       _y.push_back(_qp_points[index](1));
       _z.push_back(_qp_points[index](2));

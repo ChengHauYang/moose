@@ -18,7 +18,8 @@
  * interface quadrature point: the point on the surrogate face and the traction in global
  * components. Unlike KokkosSCZMStabilizationSampler it does not need the weighted traction data,
  * so it also samples the shifted cohesive zone without stabilization. The values are those of the
- * last material evaluation. Serial only.
+ * last material evaluation. Rows are ordered by primary element ID, face side, and quadrature
+ * point. Serial only.
  */
 class KokkosSCZMInterfaceTractionSampler : public Moose::Kokkos::InterfaceUserObject,
                                            public Moose::Kokkos::VectorPostprocessor

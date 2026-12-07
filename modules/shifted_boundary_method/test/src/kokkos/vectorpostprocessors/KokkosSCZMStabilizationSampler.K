@@ -13,6 +13,9 @@
 #include "libmesh/fe_base.h"
 #include "libmesh/quadrature_gauss.h"
 
+#include <algorithm>
+#include <tuple>
+
 registerMooseObject("ShiftedBoundaryMethodTestApp", KokkosSCZMStabilizationSampler);
 
 InputParameters
@@ -85,8 +88,19 @@ KokkosSCZMStabilizationSampler::execute()
   fe->attach_quadrature_rule(&rule);
   const auto & xyz = fe->get_xyz();
 
+  // The face cache order follows an unordered set of boundary elements, whose iteration order
+  // differs between standard libraries, so the rows follow the primary element ID and side instead
+  std::vector<const Moose::Kokkos::InterfaceFaceRecord *> ordered_faces;
   for (const auto & face : faces)
+    ordered_faces.push_back(&face);
+  std::sort(ordered_faces.begin(),
+            ordered_faces.end(),
+            [](const auto * const a, const auto * const b)
+            { return std::tie(a->elem_id, a->side) < std::tie(b->elem_id, b->side); });
+
+  for (const auto * const face_pointer : ordered_faces)
   {
+    const auto & face = *face_pointer;
     fe->reinit(_fe_problem.mesh().elemPtr(face.elem_id), face.side);
     if (xyz.size() != face.n_qps)
       mooseError("The host face rule has ",
