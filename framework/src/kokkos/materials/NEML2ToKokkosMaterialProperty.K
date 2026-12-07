@@ -199,7 +199,9 @@ NEML2ToKokkosMaterialProperty<rank, full, interface, neighbor>::computePropertie
     }
     std::fill_n(_batch_offset.hostData(), map_size, libMesh::DofObject::invalid_id);
     _batch_offset.copyToDevice();
-    _batch_mapping_outdated = false;
+    // The invalid offsets are a placeholder for the missing output (at t == 0, or after a failed
+    // NEML2 evaluation), so the next staged output must rebuild the real batch mapping.
+    _batch_mapping_outdated = true;
     _staged_output.copyToDevice();
     MaterialBase::computeProperties();
     return;
@@ -233,7 +235,8 @@ NEML2ToKokkosMaterialProperty<rank, full, interface, neighbor>::computePropertie
     }
     std::fill_n(_batch_offset.hostData(), map_size, libMesh::DofObject::invalid_id);
     _batch_offset.copyToDevice();
-    _batch_mapping_outdated = false;
+    // Placeholder offsets for the undefined output; the next staged output must rebuild them.
+    _batch_mapping_outdated = true;
   }
   else
     stageOutput(neml2Output());

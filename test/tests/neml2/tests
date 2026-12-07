@@ -232,6 +232,41 @@
       valgrind = none
     []
   []
+  [kokkos_output_after_failure]
+    requirement = 'The framework shall map NEML2 model outputs into Kokkos material properties at the correct batch entries after a failed NEML2 evaluation cuts the time step, reproducing the host backend values'
+    design = 'NEML2ToKokkosMaterialProperty.md'
+    issues = '#31596'
+    # The host and cpu variants share one output file, so they are prereq-chained as in
+    # kokkos_scalar_output.
+    [host]
+      detail = 'with the host backend (the reference the Kokkos backend is checked against),'
+      type = CSVDiff
+      input = 'kokkos_output_after_failure.i'
+      cli_args = 'NEML2/trace/output_backend=moose Kernels/diff/type=MatDiffusionTest BCs/left/type=DirichletBC BCs/right/type=DirichletBC Postprocessors/t_avg/type=ElementAverageMaterialProperty Postprocessors/t_max/type=ElementExtremeMaterialProperty'
+      csvdiff = 'kokkos_output_after_failure_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [cpu]
+      detail = 'on the CPU device, and'
+      type = CSVDiff
+      input = 'kokkos_output_after_failure.i'
+      csvdiff = 'kokkos_output_after_failure_out.csv'
+      prereq = 'kokkos_output_after_failure/host'
+      capabilities = 'kokkos & libtorch & neml2'
+      valgrind = none
+    []
+    [cuda]
+      detail = 'on the CUDA device.'
+      type = CSVDiff
+      input = 'kokkos_output_after_failure.i'
+      cli_args = 'NEML2/device=cuda'
+      csvdiff = 'kokkos_output_after_failure_out.csv'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cuda'
+      valgrind = none
+    []
+  []
   [no_neml2]
     requirement = 'The framework shall throw an error upon instantiation of NEML2 interface objects if NEML2 is not available.'
     type = RunException
