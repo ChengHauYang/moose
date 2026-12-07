@@ -9,9 +9,11 @@
 
 #include "ShiftedCohesiveZoneAction.h"
 #include "ActionWarehouse.h"
+#include "AddKernelAction.h"
 #include "AddMaterialAction.h"
 #include "Factory.h"
 #include "FEProblem.h"
+#include "MooseMesh.h"
 #include "Conversion.h"
 #include "NEML2Action.h"
 #include "QuasiStaticSolidMechanicsPhysicsBase.h"
@@ -22,27 +24,81 @@
 
 namespace
 {
-bool
-getInheritedVolumetricLockingCorrection(ActionWarehouse & awh)
+/// Volumetric locking (F-bar) settings of the bulk displacement kernels and QuasiStatic physics
+struct BulkVolumetricLocking
 {
-  const auto quasi_static_physics = awh.getActions<QuasiStaticSolidMechanicsPhysicsBase>();
-  for (const auto * const physics : quasi_static_physics)
-    if (physics->isParamSetByUser("volumetric_locking_correction") &&
-        physics->getParam<bool>("volumetric_locking_correction"))
-      return true;
+  bool any_true = false;
+  bool any_false = false;
+  bool known() const { return any_true || any_false; }
+  bool mixed() const { return any_true && any_false; }
+};
 
-  return false;
-}
-
-bool
-hasInheritedVolumetricLockingCorrectionSetting(ActionWarehouse & awh)
+/**
+ * Collect the volumetric locking settings of the bulk on the subdomains adjacent to the SCZM
+ * boundaries: the QuasiStatic physics sharing a displacement variable with the SCZM, which forwards
+ * its value as stabilize_strain to the objects it adds, and the explicit kernels on the
+ * displacement variables. The kernel actions are read instead of the kernel warehouse because
+ * add_kernel and add_interface_kernel are not ordered with respect to each other. Bulk objects are
+ * scanned on every subdomain when no SCZM boundary is in the mesh yet.
+ */
+BulkVolumetricLocking
+collectBulkVolumetricLocking(ActionWarehouse & awh,
+                             const MooseMesh & mesh,
+                             const std::vector<BoundaryName> & boundaries,
+                             const std::vector<VariableName> & displacements)
 {
-  const auto quasi_static_physics = awh.getActions<QuasiStaticSolidMechanicsPhysicsBase>();
-  for (const auto * const physics : quasi_static_physics)
-    if (physics->isParamSetByUser("volumetric_locking_correction"))
+  std::set<SubdomainID> interface_blocks;
+  for (const auto & boundary : boundaries)
+  {
+    const auto id = mesh.getBoundaryID(boundary);
+    if (id != Moose::INVALID_BOUNDARY_ID)
+      interface_blocks.merge(mesh.getInterfaceConnectedBlocks(id));
+  }
+  const auto adjacent = [&](const InputParameters & params)
+  {
+    if (interface_blocks.empty() || !params.isParamValid("block"))
       return true;
+    const auto & blocks = params.get<std::vector<SubdomainName>>("block");
+    if (blocks.empty())
+      return true;
+    for (const auto id : mesh.getSubdomainIDs(blocks))
+      if (id == Moose::ANY_BLOCK_ID || interface_blocks.count(id))
+        return true;
+    return false;
+  };
 
-  return false;
+  BulkVolumetricLocking bulk;
+  const auto record = [&bulk](const bool value)
+  { (value ? bulk.any_true : bulk.any_false) = true; };
+
+  const auto on_displacements = [&displacements](const std::string & variable)
+  {
+    return std::find(displacements.begin(), displacements.end(), variable) != displacements.end();
+  };
+
+  for (const auto * const physics : awh.getActions<QuasiStaticSolidMechanicsPhysicsBase>())
+  {
+    const auto & physics_displacements =
+        physics->getParam<std::vector<VariableName>>("displacements");
+    if (adjacent(physics->parameters()) &&
+        std::any_of(physics_displacements.begin(), physics_displacements.end(), on_displacements))
+      record(physics->getParam<bool>("volumetric_locking_correction"));
+  }
+
+  for (const auto * const kernel : awh.getActions<AddKernelAction>())
+  {
+    const auto & params = kernel->getObjectParams();
+    if (!adjacent(params))
+      continue;
+    if (!params.have_parameter<NonlinearVariableName>("variable") ||
+        !on_displacements(params.get<NonlinearVariableName>("variable")))
+      continue;
+    for (const std::string name : {"stabilize_strain", "volumetric_locking_correction"})
+      if (params.have_parameter<bool>(name))
+        record(params.get<bool>(name));
+  }
+
+  return bulk;
 }
 
 bool
@@ -172,12 +228,15 @@ ShiftedCohesiveZoneAction::validParams()
       "'stress_wrt_strain' or 'pk1_wrt_deformation_gradient' explicitly for a custom tangent "
       "property; select 'pk2_wrt_deformation_gradient' to convert PK2 input for Kokkos directional "
       "correction.");
+  // No default, so that a value set by the user, another action, or C++ code is distinguishable
+  // from an unspecified one, and only the latter is inherited from the bulk
   params.addParam<bool>(
       "volumetric_locking_correction",
-      false,
-      "Whether to apply volumetric locking correction to the directional correction Jacobian "
-      "term in SCZM. If not specified, this value is automatically inherited from the solid "
-      "mechanics physics block.");
+      "Whether the bulk traction used by SCZM (directional correction and weighted-traction "
+      "stabilization) is linearized as a volumetric locking corrected (F-bar) stress. If not "
+      "specified, it is inherited from the stabilize_strain or volumetric_locking_correction "
+      "setting of the displacement kernels or the SolidMechanics QuasiStatic physics, and is "
+      "false without such a setting; a value that contradicts that setting is an error.");
   params.addParam<MaterialPropertyName>(
       "stabilized_tangent",
       "stabilized_pk1_jacobian",
@@ -818,20 +877,29 @@ ShiftedCohesiveZoneAction::customizeCZMInterfaceKernelParameters(InputParameters
 
   if (params.isParamValid("volumetric_locking_correction"))
   {
-    const bool inherited_correction = getInheritedVolumetricLockingCorrection(_awh);
-    if (isParamSetByUser("volumetric_locking_correction"))
+    // The bulk traction that SCZM linearizes is the F-bar stress whenever the bulk is F-bar, so a
+    // flag that differs from a known bulk setting gives an inconsistent Jacobian
+    const auto bulk = collectBulkVolumetricLocking(_awh, *_mesh, _boundary, _displacements);
+    if (bulk.mixed())
+      paramError("volumetric_locking_correction",
+                 "The bulk displacement kernels or SolidMechanics QuasiStatic physics mix F-bar "
+                 "(stabilize_strain or volumetric_locking_correction = true) and standard "
+                 "formulations. The shifted cohesive zone requires a single bulk formulation.");
+
+    if (isParamValid("volumetric_locking_correction"))
     {
-      params.set<bool>("volumetric_locking_correction") =
-          getParam<bool>("volumetric_locking_correction");
-      if (hasInheritedVolumetricLockingCorrectionSetting(_awh) &&
-          getParam<bool>("volumetric_locking_correction") != inherited_correction)
-        mooseWarning(
-            "ShiftedCohesiveZoneAction: 'volumetric_locking_correction' value in "
-            "ShiftedCohesiveZone block is different from that in the physics block(s). Make sure "
-            "this is intended.");
+      const bool correction = getParam<bool>("volumetric_locking_correction");
+      if (bulk.known() && correction != bulk.any_true)
+        paramError("volumetric_locking_correction",
+                   "'volumetric_locking_correction' value in ShiftedCohesiveZone block is "
+                   "different from the bulk setting (stabilize_strain or "
+                   "volumetric_locking_correction of the displacement kernels or the "
+                   "SolidMechanics QuasiStatic physics). Leave it unset to inherit the bulk "
+                   "setting.");
+      params.set<bool>("volumetric_locking_correction") = correction;
     }
     else
-      params.set<bool>("volumetric_locking_correction") = inherited_correction;
+      params.set<bool>("volumetric_locking_correction") = bulk.any_true;
   }
 }
 

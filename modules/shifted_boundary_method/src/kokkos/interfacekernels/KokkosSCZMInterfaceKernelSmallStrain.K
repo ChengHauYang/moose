@@ -8,6 +8,7 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #include "KokkosSCZMInterfaceKernelSmallStrain.h"
+#include "SBMUtils.h"
 
 registerKokkosInterfaceKernel("ShiftedBoundaryMethodApp", KokkosSCZMInterfaceKernelSmallStrain);
 
@@ -148,6 +149,16 @@ void
 KokkosSCZMInterfaceKernelSmallStrain::initialSetup()
 {
   ShiftedInterfaceKernel::initialSetup();
+
+  // The Jacobian differentiates the bulk stress only for the directional correction and the
+  // stabilization
+  if ((_shifted && _directional_correction) || _stabilization_settings.enabled)
+    SBMUtils::checkBulkVolumetricLocking(*this,
+                                         _fe_problem,
+                                         getParam<std::vector<VariableName>>("displacements"),
+                                         boundaryIDs(),
+                                         _volumetric_locking_correction);
+
   if (!_stabilization_settings.enabled)
     return;
 

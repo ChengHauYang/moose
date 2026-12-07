@@ -1660,6 +1660,65 @@
       recover = false
     []
   []
+  [fbar_configuration_rejections]
+    requirement = 'The shifted cohesive-zone action shall reject a volumetric locking correction setting that is inconsistent with the F-bar setting of the bulk displacement kernels on the subdomains adjacent to the interface'
+    design = 'ShiftedCohesiveZoneAction.md'
+    issues = '#33666 #30655'
+    [explicit_mismatch]
+      type = RunException
+      input = sczm_tl_fbar_kokkos.i
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/volumetric_locking_correction=false'
+      expect_err = "'volumetric_locking_correction' value in ShiftedCohesiveZone block is different"
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      detail = 'when the explicit setting differs from the stabilize_strain setting of the kernels, and'
+      recover = false
+    []
+    [mixed_bulk]
+      type = RunException
+      input = sczm_tl_fbar_kokkos.i
+      cli_args = 'Kernels/stress_z/stabilize_strain=false'
+      expect_err = 'mix F-bar'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      detail = 'when the kernels mix F-bar and standard formulations, but'
+      recover = false
+    []
+    [remote_block]
+      type = RunApp
+      input = 'sczm_tl_fbar_kokkos.i sczm_tl_fbar_remote_block.i'
+      # Only the setup is checked: block 2 pairs standard kernels with F-bar materials
+      cli_args = '--check-input'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      detail = 'not when only a subdomain away from the interface uses a different formulation.'
+      recover = false
+    []
+  []
+  [fbar_configuration_object_check]
+    requirement = 'The shifted cohesive-zone interface kernels shall reject a volumetric locking correction setting that differs from the F-bar setting of the constructed bulk displacement kernels on the adjacent subdomains, however the interface kernel parameters were set'
+    design = 'SCZMInterfaceKernelTotalLagrangian.md KokkosSCZMInterfaceKernelTotalLagrangian.md'
+    issues = '#33666 #30655'
+    [host]
+      type = RunException
+      input = 'sczm_tl_fbar_host.i sczm_tl_fbar_direct_kernel.i'
+      cli_args = '--allow-unused'
+      expect_err = "'volumetric_locking_correction = false' does not match the bulk kernels on the subdomains adjacent to the interface: TM_bulk0 \(stabilize_strain = true\)"
+      capabilities = 'libtorch & neml2'
+      detail = 'for a host interface kernel added outside the action on a host F-bar bulk, and'
+      recover = false
+    []
+    [kokkos]
+      type = RunException
+      input = 'sczm_tl_fbar_kokkos.i sczm_tl_fbar_direct_kernel.i'
+      cli_args = '--allow-unused direct_type=KokkosSCZMInterfaceKernelTotalLagrangian'
+      expect_err = "'volumetric_locking_correction = false' does not match the bulk kernels on the subdomains adjacent to the interface: stress_x \(stabilize_strain = true\)"
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      detail = 'for a Kokkos interface kernel added outside the action on a Kokkos F-bar bulk.'
+      recover = false
+    []
+  []
   [neml2_traction_weighted_traction]
     requirement = 'The Kokkos total-Lagrangian shifted cohesive-zone formulation shall evaluate a NEML2 traction-separation model during generalized weighted-traction stabilization, matching the native KokkosPureElasticTractionSeparation solution under the default and a nondefault stabilization_gamma in 2D and 3D and providing a consistent Jacobian'
     design = 'KokkosSCZMStabilizationData.md KokkosSCZMInterfaceKernelTotalLagrangian.md'

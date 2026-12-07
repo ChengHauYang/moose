@@ -19,6 +19,8 @@
 class Function;
 class FunctionInterface;
 class InputParameters;
+class FEProblemBase;
+class MooseObject;
 namespace libMesh
 {
 class Point;
@@ -145,4 +147,18 @@ RealVectorValue closestTrueNormalVector(const std::vector<const Function *> & fu
 /// signed distance functions. This definition is valid for overlapping
 /// geometries and preserves the correct union boundary.
 Real unionSignedDistance(const std::vector<const Function *> & funcs, Real t, const Point & p);
+
+/**
+ * Check the volumetric locking correction of a shifted cohesive-zone object against the
+ * constructed bulk kernels, host and Kokkos, that act on its displacements on the subdomains
+ * adjacent to its boundaries. Every such kernel with a stabilize_strain or
+ * volumetric_locking_correction parameter must match volumetric_locking_correction; otherwise the
+ * interface linearizes a bulk traction different from the one the bulk assembles. This runs on the
+ * final object parameters, so it holds however they were set.
+ */
+void checkBulkVolumetricLocking(const MooseObject & object,
+                                FEProblemBase & problem,
+                                const std::vector<VariableName> & displacements,
+                                const std::set<BoundaryID> & boundaries,
+                                bool volumetric_locking_correction);
 }

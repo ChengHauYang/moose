@@ -129,7 +129,8 @@ theta_rad = '${fparse theta * pi / 180}'
     strain = FINITE
     use_kokkos = ${use_kokkos}
     directional_correction = true
-    volumetric_locking_correction = ${fbar}
+    # volumetric_locking_correction is inherited from the bulk stabilize_strain (Kokkos kernels)
+    # or volumetric_locking_correction (host QuasiStatic physics) setting
     stress = interface_pk1
     tangent = interface_pk1_dU
     stabilized_tangent = stabilized_pk1_jacobian

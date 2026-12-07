@@ -8,6 +8,10 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #include "SBMUtils.h"
+#include "BlockRestrictable.h"
+#include "FEProblemBase.h"
+#include "KernelBase.h"
+#include "NonlinearSystemBase.h"
 #include "Function.h"
 #include "MooseUtils.h"
 #include "FunctionInterface.h"
@@ -17,6 +21,7 @@
 #include "libmesh/fe.h"
 #include "libmesh/quadrature_gauss.h"
 
+#include <algorithm>
 #include <limits>
 
 namespace SBMUtils
@@ -306,6 +311,61 @@ unionSignedDistance(const std::vector<const Function *> & funcs, Real t, const P
   }
 
   return min_value;
+}
+
+void
+checkBulkVolumetricLocking(const MooseObject & object,
+                           FEProblemBase & problem,
+                           const std::vector<VariableName> & displacements,
+                           const std::set<BoundaryID> & boundaries,
+                           const bool volumetric_locking_correction)
+{
+  std::set<SubdomainID> interface_blocks;
+  for (const auto bid : boundaries)
+    interface_blocks.merge(problem.mesh().getInterfaceConnectedBlocks(bid));
+
+  std::vector<std::string> mismatched;
+  const auto check = [&](const MooseObject & kernel)
+  {
+    const auto & params = kernel.parameters();
+    if (!params.have_parameter<NonlinearVariableName>("variable") ||
+        std::find(displacements.begin(),
+                  displacements.end(),
+                  params.get<NonlinearVariableName>("variable")) == displacements.end())
+      return;
+    if (const auto * const block_restrictable = dynamic_cast<const BlockRestrictable *>(&kernel))
+      if (!interface_blocks.empty() &&
+          std::none_of(interface_blocks.begin(),
+                       interface_blocks.end(),
+                       [&](const SubdomainID id) { return block_restrictable->hasBlocks(id); }))
+        return;
+    for (const std::string name : {"stabilize_strain", "volumetric_locking_correction"})
+      if (params.have_parameter<bool>(name) &&
+          params.get<bool>(name) != volumetric_locking_correction)
+        mismatched.push_back(kernel.name() + " (" + name + " = " +
+                             (params.get<bool>(name) ? "true" : "false") + ")");
+  };
+
+  for (const auto sys : make_range(problem.numNonlinearSystems()))
+  {
+    auto & system = problem.getNonlinearSystemBase(sys);
+    for (const auto & kernel : system.getKernelWarehouse().getObjects())
+      check(*kernel);
+#ifdef MOOSE_KOKKOS_ENABLED
+    for (const auto & kernel : system.getKokkosKernelWarehouse().getObjects())
+      check(*kernel);
+#endif
+  }
+
+  if (!mismatched.empty())
+    object.paramError("volumetric_locking_correction",
+                      "'volumetric_locking_correction = ",
+                      volumetric_locking_correction ? "true" : "false",
+                      "' does not match the bulk kernels on the subdomains adjacent to the "
+                      "interface: ",
+                      MooseUtils::join(mismatched.begin(), mismatched.end(), ", "),
+                      ". The interface Jacobian must linearize the bulk stress with the same "
+                      "volumetric locking (F-bar) correction that the bulk assembles.");
 }
 
 } // namespace SBMUtils

@@ -9,6 +9,7 @@
 
 #include "SCZMInterfaceKernelSmallStrain.h"
 #include "ElasticityTensorTools.h"
+#include "SBMUtils.h"
 #include "StabilizationUtils.h"
 
 namespace
@@ -139,6 +140,23 @@ SCZMInterfaceKernelSmallStrainTempl<is_ad>::SCZMInterfaceKernelSmallStrainTempl(
     else
       _tangent_is_dpk1_df = tangent_definition == "pk1_wrt_deformation_gradient";
   }
+}
+
+template <bool is_ad>
+void
+SCZMInterfaceKernelSmallStrainTempl<is_ad>::initialSetup()
+{
+  SCZMInterfaceKernelBaseTempl<is_ad>::initialSetup();
+
+  // The hand-coded Jacobian differentiates the bulk stress only for the directional correction and
+  // the stabilization; automatic differentiation does not read the flag
+  if (!is_ad && ((this->_shifted && _directional_correction) || this->_stabilization))
+    SBMUtils::checkBulkVolumetricLocking(
+        *this,
+        this->_fe_problem,
+        this->template getParam<std::vector<VariableName>>("displacements"),
+        this->boundaryIDs(),
+        _volumetric_locking_correction);
 }
 
 template <bool is_ad>

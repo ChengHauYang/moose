@@ -9,6 +9,7 @@
 
 #include "SCZMInterfaceKernelTotalLagrangian.h"
 #include "MooseVariableFE.h"
+#include "SBMUtils.h"
 
 registerMooseObject("ShiftedBoundaryMethodApp", SCZMInterfaceKernelTotalLagrangian);
 registerMooseObject("ShiftedBoundaryMethodApp", ADSCZMInterfaceKernelTotalLagrangian);
@@ -149,6 +150,16 @@ void
 SCZMInterfaceKernelTotalLagrangianTempl<is_ad>::initialSetup()
 {
   SCZMInterfaceKernelBaseTempl<is_ad>::initialSetup();
+
+  // The hand-coded Jacobian differentiates the bulk stress only for the directional correction and
+  // the stabilization; automatic differentiation does not read the flag
+  if (!is_ad && ((this->_shifted && _directional_correction) || this->_stabilization))
+    SBMUtils::checkBulkVolumetricLocking(
+        *this,
+        this->_fe_problem,
+        this->template getParam<std::vector<VariableName>>("displacements"),
+        this->boundaryIDs(),
+        _volumetric_locking_correction);
 
   if (_stabilized_tangent)
     for (const auto bid : this->boundaryIDs())

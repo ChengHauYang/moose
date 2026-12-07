@@ -19,6 +19,8 @@ public:
   static InputParameters validParams();
   SCZMInterfaceKernelSmallStrainTempl(const InputParameters & parameters);
 
+  virtual void initialSetup() override;
+
 protected:
   GenericReal<is_ad> computeQpResidual(Moose::DGResidualType type) override;
   Real computeQpJacobian(Moose::DGJacobianType type) override;
