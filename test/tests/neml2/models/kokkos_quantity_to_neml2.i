@@ -9,6 +9,11 @@
     F = F
     t = t
   []
+  [fail_window_model]
+    type = R2TraceFailWindowModel
+    F = F
+    t = t
+  []
   [weighted_model]
     type = R2WeightedSumModel
     F = F

@@ -13,6 +13,8 @@ Simple NEML2 R2 models for KokkosQuantityToNEML2 tests.
 R2ScaleModel: G = 2 * F (full rank-two input and output).
 R2TraceModel: t = trace(F) = F_xx + F_yy + F_zz (scalar output).
 R2WeightedSumModel: t = sum((3*i+j+1)*F_ij), sensitive to all tensor components.
+R2TraceFailWindowModel: R2TraceModel that raises the recoverable ConvergenceError
+    while any F_zz lies in (1.75, 2.25).
 
 The models carry a float64 parameter/buffer so the EagerModel dtype resolves
 to float64 and accepts MOOSE's double-precision input tensors without casting.
@@ -26,6 +28,7 @@ from neml2.factory import register_neml2_object
 from neml2.models.chain_rule import ChainRuleDict
 from neml2.models.model import Model
 from neml2.schema import HitSchema, input, output
+from neml2.solvers import ConvergenceError
 from neml2.types import R2, Scalar
 
 
@@ -119,3 +122,20 @@ class R2WeightedSumModel(Model):
         if v is None:
             return t
         return self.apply_chain_rule(v, "t", {"F": R2(self.weights.expand_as(F.data))})
+
+
+@register_neml2_object("R2TraceFailWindowModel")
+class R2TraceFailWindowModel(R2TraceModel):
+    """
+    trace(F), raising the recoverable ConvergenceError while any F_zz lies in (1.75, 2.25).
+
+    A driver that sets F_zz = t with dt = 1 fails the step to t = 2, while the halved retry to
+    t = 1.5 and the following step to t = 2.5 lie outside the window, so exactly one step is cut.
+    """
+
+    def forward(self, F: R2, v: ChainRuleDict | None = None):  # type: ignore[override]
+        """Raise inside the failure window, otherwise evaluate R2TraceModel."""
+        zz = F.data[..., 2, 2]
+        if torch.any((zz > 1.75) & (zz < 2.25)):
+            raise ConvergenceError("F_zz is inside the failure window")
+        return super().forward(F, v)
