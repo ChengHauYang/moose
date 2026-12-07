@@ -9,6 +9,7 @@
 
 """Exercise the Linux CUDA CLI with isolated mock installations and tools."""
 
+import importlib.util
 import json
 import os
 import shutil
@@ -727,6 +728,82 @@ class CudaCLI(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("should-not-run", result.stdout)
+
+
+class SourceIdentity(unittest.TestCase):
+    """Check the dependency source identity against real Git repositories with a submodule."""
+
+    def setUp(self):
+        """Create a source repository with one submodule and load the state module."""
+        spec = importlib.util.spec_from_file_location(
+            "moose_cuda_state", REPO / "scripts/cuda/moose_cuda_state.py"
+        )
+        self.state = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.state)
+        temp = tempfile.TemporaryDirectory(prefix="cuda source ")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.env = dict(
+            os.environ,
+            GIT_AUTHOR_NAME="test",
+            GIT_AUTHOR_EMAIL="test@example.com",
+            GIT_COMMITTER_NAME="test",
+            GIT_COMMITTER_EMAIL="test@example.com",
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_NOSYSTEM="1",
+        )
+        self.sub_origin = root / "sub"
+        self.source = root / "source"
+        for path in (self.sub_origin, self.source):
+            self.git(path.parent, "init", "-q", "-b", "main", path.name)
+            (path / "file").write_text("one\n")
+            self.git(path, "add", "file")
+            self.git(path, "commit", "-q", "-m", "one")
+        self.git(
+            self.source,
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            str(self.sub_origin),
+            "sub",
+        )
+        self.git(self.source, "commit", "-q", "-m", "add submodule")
+        self.sub = self.source / "sub"
+
+    def git(self, folder, *args):
+        """Run Git in a folder and return its output."""
+        return subprocess.check_output(["git", "-C", str(folder), *args], env=self.env)
+
+    def identity(self):
+        """Return the source identity of the repository."""
+        return self.state.source_identity(self.source)
+
+    def test_ref_description_change_keeps_identity(self):
+        """Moving refs changes the submodule status description but not the identity."""
+        before = self.identity()
+        status = self.git(self.source, "submodule", "status", "--recursive")
+        # Point a new remote-tracking ref and a tag at the checked-out commit, as a fetch would
+        head = self.git(self.sub, "rev-parse", "HEAD").strip().decode()
+        self.git(self.sub, "update-ref", "refs/remotes/origin/feature", head)
+        self.git(self.sub, "tag", "v9", head)
+        self.assertNotEqual(
+            status, self.git(self.source, "submodule", "status", "--recursive")
+        )
+        self.assertEqual(before, self.identity())
+
+    def test_source_changes_change_identity(self):
+        """A new submodule revision, a tracked edit, or an untracked file changes the identity."""
+        identities = [self.identity()]
+        (self.sub / "file").write_text("two\n")
+        self.git(self.sub, "commit", "-q", "-am", "two")
+        identities.append(self.identity())
+        (self.source / "file").write_text("edited\n")
+        identities.append(self.identity())
+        (self.source / "new").write_text("untracked\n")
+        identities.append(self.identity())
+        self.assertEqual(len(set(identities)), len(identities))
 
 
 if __name__ == "__main__":

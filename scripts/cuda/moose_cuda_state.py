@@ -13,6 +13,7 @@
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -24,6 +25,9 @@ STACK = ROOT / "kokkos-cuda-stack"
 PREFIX = Path(os.environ.get("PREFIX", STACK / "prefix")).resolve()
 STATE = STACK / ".cuda-cli"
 STEPS = ("openmpi", "petsc", "libmesh", "wasp", "neml2")
+# The trailing "(<git describe>)" of a `git submodule status` line. It names the refs nearest the
+# checked-out commit, so it changes whenever a fetch moves a ref, without any source change.
+SUBMODULE_DESCRIBE = re.compile(rb" \([^()\n]*\)$", re.MULTILINE)
 
 
 def digest(value):
@@ -102,7 +106,8 @@ def record(name, snapshot, provenance="built"):
 
 
 def source_identity(folder):
-    """Hash the source revision, tracked edits, and untracked source contents."""
+    """Hash the source revision, tracked edits, untracked source contents, and the state flag,
+    checked-out revision, and path of every submodule."""
     if not (folder / ".git").exists():
         return None
 
@@ -112,7 +117,7 @@ def source_identity(folder):
     value = hashlib.sha256(
         git("rev-parse", "HEAD")
         + git("diff", "--binary", "HEAD")
-        + git("submodule", "status", "--recursive")
+        + SUBMODULE_DESCRIBE.sub(b"", git("submodule", "status", "--recursive"))
     )
     for name in git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
         if name:
