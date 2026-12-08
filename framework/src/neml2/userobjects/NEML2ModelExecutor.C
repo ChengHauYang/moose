@@ -21,6 +21,7 @@
 #ifdef NEML2_ENABLED
 #include <ATen/ATen.h>
 #include "libmesh/id_types.h"
+#include "libmesh/petsc_solver_exception.h"
 #include "neml2/csrc/aoti/Exception.h"
 
 // torch::cuda::synchronize() and torch::xpu::synchronize() (declared in <torch/cuda.h> and
@@ -1009,21 +1010,31 @@ NEML2ModelExecutor::finalize()
                       " (one file per failing rank).";
   }
 
-  // Fail the next nonlinear convergence check if any rank failed
   if (_error)
   {
+    // PETSc can reject an invalid trial residual and retry at a shorter step during backtracking.
+    // Forcing the nonlinear convergence check to fail would prevent further trial evaluations.
+    // Keep that behavior for failures outside the SNES function callback.
+    const bool domain_error =
+        _fe_problem.computingNonlinearResid() && !_fe_problem.computingScalingResidual();
+
     _communicator.broadcast(_error_message, pid);
     if (_communicator.rank() == 0)
     {
       std::string msg = "NEML2 model execution failed on at least one processor with ID " +
                         std::to_string(pid) + ". Error message:\n";
       msg += _error_message;
+      if (domain_error)
+        msg += "\nReporting the failed residual evaluation as a PETSc function domain error.";
       if (_fe_problem.isTransient())
-        msg += "\nTo recover, the solution will fail and then be re-attempted with a reduced time "
-               "step.";
+        msg += "\nIf the nonlinear solve fails, it will be re-attempted with a reduced time step.";
       _console << COLOR_YELLOW << msg << COLOR_DEFAULT << std::endl;
     }
-    _fe_problem.setFailNextNonlinearConvergenceCheck();
+
+    if (domain_error)
+      LibmeshPetscCall(SNESSetFunctionDomainError(_fe_problem.currentNonlinearSystem().getSNES()));
+    else
+      _fe_problem.setFailNextNonlinearConvergenceCheck();
   }
   else if (_t_step > 0)
     _output_ready = true;

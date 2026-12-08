@@ -959,6 +959,28 @@
     capabilities = 'libtorch & neml2'
     valgrind = heavy
   []
+  [backtracking_domain_error]
+    requirement = 'The framework shall report recoverable NEML2 residual evaluation failures to PETSc so that'
+    [backtrack]
+      detail = 'a backtracking line search can shorten a failed Newton trial and converge to the expected solution, and'
+      type = CSVDiff
+      input = 'backtracking_domain_error.i'
+      csvdiff = 'backtracking_domain_error_out.csv'
+      expect_out = 'F_zz is inside the failure window'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [full_step]
+      detail = 'a solve without a line search reports failure when the full Newton trial is invalid.'
+      type = RunException
+      input = 'backtracking_domain_error.i'
+      cli_args = 'Executioner/line_search=none Outputs/csv=false'
+      expect_err = 'Solve failed and timestep already at or below dtmin'
+      expect_out = 'DIVERGED_FUNCTION_DOMAIN'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
   [dump_inputs_on_failure]
     issues = '#30793'
     requirement = 'The framework shall, when a NEML2 constitutive update fails to converge and '
