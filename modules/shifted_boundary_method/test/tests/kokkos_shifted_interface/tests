@@ -1182,8 +1182,8 @@
       min_parallel = 2
       max_parallel = 2
       mesh_mode = distributed
-      detail = 'with element-local affine recovery of stabilization and directional-correction stress on distorted HEX8 elements and no interface bulk-stress or NEML2 evaluation,'
-      capabilities = 'kokkos & libtorch & neml2'
+      detail = 'with element-local affine recovery of stabilization and directional-correction stress on distorted HEX8 elements and no interface bulk-stress evaluation,'
+      capabilities = kokkos
       compute_devices = cpu
     []
     [total_lagrangian_fbar_2d_recovery_no_interface]
@@ -1193,8 +1193,8 @@
       min_parallel = 2
       max_parallel = 2
       mesh_mode = distributed
-      detail = 'with least-squares element-local affine recovery of stabilization and directional-correction stress on distorted QUAD4 elements and no interface bulk-stress or NEML2 evaluation, and'
-      capabilities = 'kokkos & libtorch & neml2'
+      detail = 'with least-squares element-local affine recovery of stabilization and directional-correction stress on distorted QUAD4 elements and no interface bulk-stress evaluation, and'
+      capabilities = kokkos
       compute_devices = cpu
     []
     [total_lagrangian_fbar_host]
@@ -1377,25 +1377,23 @@
     [total_lagrangian_fbar_recovery_no_interface]
       type = PetscJacobianTester
       input = sczm_tl_fbar_recovery_kokkos.i
-      cli_args = 'NEML2/device=cuda'
       difference_tol = 1e-4
       min_parallel = 2
       max_parallel = 2
       mesh_mode = distributed
-      detail = 'with element-local affine recovery of stabilization and directional-correction stress on distorted HEX8 elements and no interface bulk-stress or NEML2 evaluation, and'
-      capabilities = 'kokkos & libtorch & neml2'
+      detail = 'with element-local affine recovery of stabilization and directional-correction stress on distorted HEX8 elements and no interface bulk-stress evaluation, and'
+      capabilities = kokkos
       compute_devices = cuda
     []
     [total_lagrangian_fbar_2d_recovery_no_interface]
       type = PetscJacobianTester
       input = sczm_tl_fbar_2d_recovery_kokkos.i
-      cli_args = 'NEML2/device=cuda'
       difference_tol = 1e-4
       min_parallel = 2
       max_parallel = 2
       mesh_mode = distributed
-      detail = 'with least-squares element-local affine recovery of stabilization and directional-correction stress on distorted QUAD4 elements and no interface bulk-stress or NEML2 evaluation.'
-      capabilities = 'kokkos & libtorch & neml2'
+      detail = 'with least-squares element-local affine recovery of stabilization and directional-correction stress on distorted QUAD4 elements and no interface bulk-stress evaluation.'
+      capabilities = kokkos
       compute_devices = cuda
     []
   []
@@ -1654,7 +1652,7 @@
       input = sczm_tl_fbar_recovery_kokkos.i
       cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/no_shifted=true'
       expect_err = 'requires the true-interface mapping'
-      capabilities = 'kokkos & libtorch & neml2'
+      capabilities = kokkos
       compute_devices = 'cpu cuda xpu'
       detail = 'when shifted interface terms are disabled.'
       recover = false
@@ -2361,6 +2359,56 @@
       capabilities = 'kokkos & libtorch & neml2'
       compute_devices = cuda
       recover = false
+    []
+  []
+  [automatic_recovery]
+    issues = '#32297'
+    design = 'KokkosSCZMStabilizationData.md KokkosSCZMInterfaceKernelTotalLagrangian.md'
+    requirement = 'Kokkos SCZM shall preserve automatic element-linear recovery and the F-bar Jacobian'
+
+    [affine_quad4_jacobian]
+      type = PetscJacobianTester
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      cli_args = 'Mesh/distort/x_function=x+0.06*y Mesh/distort/y_function=y'
+      difference_tol = 1e-4
+      detail = 'when using a sheared affine QUAD4 mesh,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [affine_quad4_selection]
+      type = RunApp
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      cli_args = 'Mesh/distort/x_function=x+0.06*y Mesh/distort/y_function=y'
+      expect_out = 'Using factorized element-linear stress recovery.'
+      detail = 'when selecting moments on a sheared affine QUAD4 mesh,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [distorted_quad4_selection]
+      type = RunApp
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      expect_out = 'Using explicit element-linear stress recovery.'
+      detail = 'when selecting physical-space weights on a distorted QUAD4 mesh,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [incompatible_quadrature]
+      type = RunApp
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      cli_args = 'Mesh/distort/x_function=x+0.06*y Mesh/distort/y_function=y '
+                 'Executioner/Quadrature/element_order=FIFTH'
+      expect_out = 'Using explicit element-linear stress recovery.'
+      detail = 'when the affine QUAD4 elements use an incompatible volume rule, and'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [distorted_hex8_selection]
+      type = RunApp
+      input = sczm_tl_fbar_recovery_kokkos.i
+      expect_out = 'Using factorized element-linear stress recovery.'
+      detail = 'when selecting reference-space moments on a distorted HEX8 mesh.'
+      capabilities = kokkos
+      compute_devices = cpu
     []
   []
 []

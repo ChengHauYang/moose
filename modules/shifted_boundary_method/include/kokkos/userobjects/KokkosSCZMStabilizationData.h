@@ -40,6 +40,98 @@ struct RecordsTrialState<TSL,
   : std::true_type
 {
 };
+
+/**
+ * Element-linear stress recovery with explicit weights or factorized reference-space moments.
+ * A tensor rule with two Gauss points per direction has zero first moment and covariance I/3.
+ */
+struct RecoveryAccessor
+{
+  static constexpr unsigned int max_dimension = 3;
+  using Moments = ::Kokkos::Array<Real33, max_dimension + 1>;
+
+  /// Zero selects explicit weights.
+  unsigned int dimension = 0;
+  Array<dof_id_type> offsets;
+  Array<Real> weights;
+  Array<Real3> targets;
+  ::Kokkos::Array<Real3, 1u << max_dimension> reference_points{};
+
+  KOKKOS_FUNCTION bool usesMoments() const { return dimension != 0; }
+  KOKKOS_FUNCTION unsigned int numQps() const { return 1u << dimension; }
+
+  KOKKOS_FUNCTION static dof_id_type
+  targetIndex(dof_id_type face_qp, bool on_primary, bool at_surrogate);
+
+  KOKKOS_FUNCTION static Real
+  analyticalWeight(const Real3 & target, const Real3 & sample, unsigned int dim);
+
+  KOKKOS_FUNCTION Real weight(dof_id_type face_qp,
+                              bool on_primary,
+                              bool at_surrogate,
+                              unsigned int volume_qp) const;
+
+  KOKKOS_FUNCTION void accumulate(
+      Moments & moments, unsigned int qp, unsigned int row, unsigned int column, Real value) const;
+
+  KOKKOS_FUNCTION Real evaluate(const Moments & moments,
+                                dof_id_type face_qp,
+                                bool on_primary,
+                                bool at_surrogate,
+                                unsigned int row,
+                                unsigned int column) const;
+};
+
+KOKKOS_FUNCTION inline dof_id_type
+RecoveryAccessor::targetIndex(dof_id_type face_qp, bool on_primary, bool at_surrogate)
+{
+  return 4 * face_qp + 2 * at_surrogate + !on_primary;
+}
+
+KOKKOS_FUNCTION inline Real
+RecoveryAccessor::analyticalWeight(const Real3 & target, const Real3 & sample, unsigned int dim)
+{
+  Real product = 0;
+  for (unsigned int d = 0; d < dim; ++d)
+    product += target(d) * sample(d);
+  return (1.0 + 3.0 * product) / (1u << dim);
+}
+
+KOKKOS_FUNCTION inline Real
+RecoveryAccessor::weight(dof_id_type face_qp,
+                         bool on_primary,
+                         bool at_surrogate,
+                         unsigned int volume_qp) const
+{
+  const auto index = targetIndex(face_qp, on_primary, at_surrogate);
+  return usesMoments() ? analyticalWeight(targets[index], reference_points[volume_qp], dimension)
+                       : weights[offsets[index] + volume_qp];
+}
+
+KOKKOS_FUNCTION inline void
+RecoveryAccessor::accumulate(
+    Moments & moments, unsigned int qp, unsigned int row, unsigned int column, Real value) const
+{
+  const Real scaled = value / numQps();
+  moments[0](row, column) += scaled;
+  for (unsigned int d = 0; d < dimension; ++d)
+    moments[d + 1](row, column) += 3.0 * reference_points[qp](d) * scaled;
+}
+
+KOKKOS_FUNCTION inline Real
+RecoveryAccessor::evaluate(const Moments & moments,
+                           dof_id_type face_qp,
+                           bool on_primary,
+                           bool at_surrogate,
+                           unsigned int row,
+                           unsigned int column) const
+{
+  const auto & target = targets[targetIndex(face_qp, on_primary, at_surrogate)];
+  Real result = moments[0](row, column);
+  for (unsigned int d = 0; d < dimension; ++d)
+    result += target(d) * moments[d + 1](row, column);
+  return result;
+}
 } // namespace Moose::Kokkos::SCZM
 
 /**
@@ -134,20 +226,6 @@ public:
     return _shifted ? _true_normals[face.qp_map_offset + qp] : Moose::Kokkos::Real3{};
   }
 
-  KOKKOS_FUNCTION dof_id_type recoveryOffset(const Moose::Kokkos::InterfaceFaceRecord & face,
-                                             unsigned int qp,
-                                             bool on_primary,
-                                             bool at_surrogate = false) const
-  {
-    return _recovery_offsets[4 * (face.qp_map_offset + qp) + 2 * at_surrogate +
-                             (on_primary ? 0 : 1)];
-  }
-
-  KOKKOS_FUNCTION const Moose::Kokkos::Array<Real> & recoveryWeights() const
-  {
-    return _recovery_weights;
-  }
-
   const Moose::Kokkos::Array<Moose::Kokkos::Real3> & bulkTractions() const
   {
     return _bulk_traction;
@@ -164,9 +242,10 @@ public:
   bool finiteStrain() const { return _finite_strain; }
   bool elementLinearRecovery() const { return _element_linear_recovery; }
 
-  const Moose::Kokkos::Array<dof_id_type> & recoveryOffsets() const { return _recovery_offsets; }
-
-  const Moose::Kokkos::Array<Real> & hostRecoveryWeights() const { return _recovery_weights; }
+  const Moose::Kokkos::SCZM::RecoveryAccessor & recoveryAccessor() const
+  {
+    return _recovery_accessor;
+  }
   const Moose::Kokkos::Array2D<dof_id_type> & faceQpOffsets() const { return _face_qp_offsets; }
   const Moose::Kokkos::Array<Moose::Kokkos::Real3> & stabilizedTractions() const
   {
@@ -253,8 +332,7 @@ protected:
   Moose::Kokkos::Array<Moose::Kokkos::Real33> _robin_W;
   Moose::Kokkos::Array<Moose::Kokkos::Real33> _inverse_robin_tangent;
   Moose::Kokkos::Array2D<Real> _robin_weighted_dF;
-  Moose::Kokkos::Array<dof_id_type> _recovery_offsets;
-  Moose::Kokkos::Array<Real> _recovery_weights;
+  Moose::Kokkos::SCZM::RecoveryAccessor _recovery_accessor;
 
   Moose::Kokkos::MaterialProperty<Real, 1> _displacement_jump_global;
   Moose::Kokkos::MaterialProperty<Real, 2> _czm_total_rotation;
@@ -304,6 +382,22 @@ KokkosSCZMStabilizationData::executeInterface(Datum & primary,
   for (unsigned int qp = 0; qp < neighbor_volume.n_qps(); ++qp)
     neighbor_volume_measure += neighbor_volume.JxW(qp);
 
+  // Reuse the stress moments across the interface quadrature points of each side.
+  Moose::Kokkos::SCZM::RecoveryAccessor::Moments primary_moments{}, neighbor_moments{};
+  const bool use_moments = _element_linear_recovery && _recovery_accessor.usesMoments();
+  if (use_moments)
+    for (unsigned int volume_qp = 0; volume_qp < _recovery_accessor.numQps(); ++volume_qp)
+    {
+      const auto s_p = _volume_stress(primary_volume, volume_qp);
+      const auto s_n = _volume_stress(neighbor_volume, volume_qp);
+      for (unsigned int i = 0; i < _ndisp; ++i)
+        for (unsigned int J = 0; J < _ndisp; ++J)
+        {
+          _recovery_accessor.accumulate(primary_moments, volume_qp, i, J, s_p(i, J));
+          _recovery_accessor.accumulate(neighbor_moments, volume_qp, i, J, s_n(i, J));
+        }
+    }
+
   for (unsigned int qp = 0; qp < face.n_qps; ++qp)
   {
     const auto index = face.qp_map_offset + qp;
@@ -318,14 +412,12 @@ KokkosSCZMStabilizationData::executeInterface(Datum & primary,
       Real neighbor_stiffness = 0.0;
       if (_element_linear_recovery)
       {
-        const auto primary_offset = recoveryOffset(face, qp, true);
-        const auto neighbor_offset = recoveryOffset(face, qp, false);
         for (unsigned int volume_qp = 0; volume_qp < primary_volume.n_qps(); ++volume_qp)
-          primary_stiffness += _recovery_weights[primary_offset + volume_qp] *
+          primary_stiffness += _recovery_accessor.weight(index, true, false, volume_qp) *
                                Moose::Kokkos::SCZM::normalStiffness(
                                    _volume_tangent(primary_volume, volume_qp), normal, _ndisp);
         for (unsigned int volume_qp = 0; volume_qp < neighbor_volume.n_qps(); ++volume_qp)
-          neighbor_stiffness += _recovery_weights[neighbor_offset + volume_qp] *
+          neighbor_stiffness += _recovery_accessor.weight(index, false, false, volume_qp) *
                                 Moose::Kokkos::SCZM::normalStiffness(
                                     _volume_tangent(neighbor_volume, volume_qp), normal, _ndisp);
       }
@@ -361,15 +453,19 @@ KokkosSCZMStabilizationData::executeInterface(Datum & primary,
       {
         Real primary_stress = 0.0;
         Real neighbor_stress = 0.0;
-        if (_element_linear_recovery)
+        if (use_moments)
         {
-          const auto primary_offset = recoveryOffset(face, qp, true);
-          const auto neighbor_offset = recoveryOffset(face, qp, false);
+          primary_stress = _recovery_accessor.evaluate(primary_moments, index, true, false, i, J);
+          neighbor_stress =
+              _recovery_accessor.evaluate(neighbor_moments, index, false, false, i, J);
+        }
+        else if (_element_linear_recovery)
+        {
           for (unsigned int volume_qp = 0; volume_qp < primary_volume.n_qps(); ++volume_qp)
-            primary_stress += _recovery_weights[primary_offset + volume_qp] *
+            primary_stress += _recovery_accessor.weight(index, true, false, volume_qp) *
                               _volume_stress(primary_volume, volume_qp)(i, J);
           for (unsigned int volume_qp = 0; volume_qp < neighbor_volume.n_qps(); ++volume_qp)
-            neighbor_stress += _recovery_weights[neighbor_offset + volume_qp] *
+            neighbor_stress += _recovery_accessor.weight(index, false, false, volume_qp) *
                                _volume_stress(neighbor_volume, volume_qp)(i, J);
         }
         else

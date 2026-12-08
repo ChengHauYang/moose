@@ -348,6 +348,11 @@ public:
 
     return _jxw[info.subdomain][getQpOffset(info) + qp];
   }
+  /// Reference point of the volume rule cached for this element.
+  KOKKOS_FUNCTION const Real3 & getReferenceQPoint(ElementInfo info, unsigned int qp) const
+  {
+    return _q_points(info.subdomain, info.type)[qp];
+  }
   /**
    * Get the coordinate of an element quadrature point
    * @param info The element information object

@@ -91,10 +91,20 @@ an invalid traction.
 
 ## Element-linear stress recovery
 
-With `stress_recovery = element_linear`, setup reuses the complete orthogonal decomposition for targets with identical ordered,
-centered volume quadrature-point samples. The cache is local to recovery setup
-on each MPI rank. Each target still uses its own position to solve for the
-recovery weights.
+With `stress_recovery = element_linear`, recovery automatically uses reference-space
+moments for affine QUAD4 and reference-space HEX8 recovery when each adjacent
+element uses the same ordered volume rule with two Gauss points per direction.
+The check includes ghost elements and all MPI ranks. For dimension $d$, there
+are $2^d$ samples $\xi_q$ and $d+1$ moments. The recovery weight at reference
+target $t$ is $(1 + 3 t \cdot \xi_q) / 2^d$. Stress and its linearization,
+including the F-bar contribution, reuse the moments across interface points.
+
+If certification fails, recovery stores explicit weights. Generic recovery
+uses a physical-space least-squares solve, including on distorted QUAD4
+elements. The setup reuses complete orthogonal decompositions for identical
+ordered, centered volume quadrature points on each MPI rank. HEX8 elements
+with the tensor Gauss rule retain reference-space recovery on distorted
+meshes and when explicit weights are needed.
 
 !syntax parameters /UserObjects/KokkosSCZMStabilizationData
 
