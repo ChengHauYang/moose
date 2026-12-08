@@ -568,7 +568,12 @@ KOKKOS_FUNCTION inline const Real33 &
 Datum::J(const unsigned int qp)
 {
   if (!isNodal())
+  {
+    if (!isSide() && !_compute_physical_map && _assembly.isAffineHex8Subdomain(_elem.subdomain))
+      return _assembly.getAffineJacobian(_elem.subdomain);
+
     reinitTransform(qp);
+  }
   else
     _J.identity(_assembly.getDimension());
 
@@ -579,7 +584,12 @@ KOKKOS_FUNCTION inline Real
 Datum::JxW(const unsigned int qp)
 {
   if (!isNodal())
+  {
+    if (!isSide() && !_compute_physical_map && _assembly.isAffineHex8Subdomain(_elem.subdomain))
+      return _assembly.getAffineJxW(_elem.subdomain, qp);
+
     reinitTransform(qp);
+  }
   else
     _JxW = 1;
 
@@ -590,7 +600,12 @@ KOKKOS_FUNCTION inline Real3
 Datum::q_point(const unsigned int qp)
 {
   if (!isNodal())
+  {
+    if (!isSide() && !_compute_physical_map && _assembly.isAffineHex8Subdomain(_elem.subdomain))
+      return _assembly.getQPoint(_elem, qp);
+
     reinitTransform(qp);
+  }
   else
     _xyz = _assembly.kokkosMesh().getNodePoint(_node);
 
