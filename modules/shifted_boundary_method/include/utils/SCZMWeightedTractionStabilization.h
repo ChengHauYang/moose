@@ -33,15 +33,25 @@ addParams(InputParameters & params)
       "stabilization_gamma",
       5.0,
       "stabilization_gamma > 0",
-      "Dimensionless multiplier of the Robin parameter beta, which is derived once per paired "
+      "Dimensionless multiplier of the Robin parameter beta, which is derived per paired "
       "interface quadrature point from the normal bulk stiffness over the element normal length on "
-      "each side and then frozen.");
+      "each side.");
+  params.addParam<MooseEnum>(
+      "stabilization_update",
+      MooseEnum("initial timestep", "initial"),
+      "When the Robin parameter beta and the side traction weights are derived from the bulk "
+      "tangent. 'initial' derives them once, from the first evaluation, and keeps them for the "
+      "whole simulation. 'timestep' re-derives them at the start of every time step from the bulk "
+      "tangent of the last converged solve, so that they follow an evolving (e.g. elastoplastic) "
+      "algorithmic tangent, and keeps them fixed during the step's nonlinear solve.");
 }
 
 struct Settings
 {
   bool enabled = false;
   Real gamma = 5.0;
+  /// Whether beta and the side weights are re-derived at the start of every time step
+  bool timestep_update = false;
 };
 
 inline Settings
@@ -51,13 +61,14 @@ settings(const MooseObject & object)
   result.enabled = object.getParam<MooseEnum>("stabilization") == "weighted_traction";
   if (!result.enabled)
   {
-    if (object.isParamSetByUser("stabilization_gamma"))
-      object.paramError("stabilization_gamma",
-                        "This parameter requires 'stabilization = weighted_traction'.");
+    for (const auto & name : {"stabilization_gamma", "stabilization_update"})
+      if (object.isParamSetByUser(name))
+        object.paramError(name, "This parameter requires 'stabilization = weighted_traction'.");
     return result;
   }
 
   result.gamma = object.getParam<Real>("stabilization_gamma");
+  result.timestep_update = object.getParam<MooseEnum>("stabilization_update") == "timestep";
   return result;
 }
 } // namespace SCZMWeightedTractionStabilization

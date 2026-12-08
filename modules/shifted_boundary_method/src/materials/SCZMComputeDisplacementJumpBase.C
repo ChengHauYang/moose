@@ -72,10 +72,26 @@ SCZMComputeDisplacementJumpBase<is_ad>::SCZMComputeDisplacementJumpBase(
       _beta = &this->template declarePropertyByName<Real>(_base_name + "stabilization_beta");
       _beta_old =
           &this->template getMaterialPropertyOldByName<Real>(_base_name + "stabilization_beta");
-      _primary_weight = &this->template declarePropertyByName<Real>(
-          _base_name + "stabilization_primary_weight");
+      _primary_weight =
+          &this->template declarePropertyByName<Real>(_base_name + "stabilization_primary_weight");
       _primary_weight_old = &this->template getMaterialPropertyOldByName<Real>(
           _base_name + "stabilization_primary_weight");
+      if (_stabilization.timestep_update)
+      {
+        _primary_scale =
+            &this->template declarePropertyByName<Real>(_base_name + "stabilization_primary_scale");
+        _primary_scale_old = &this->template getMaterialPropertyOldByName<Real>(
+            _base_name + "stabilization_primary_scale");
+        _neighbor_scale = &this->template declarePropertyByName<Real>(
+            _base_name + "stabilization_neighbor_scale");
+        _neighbor_scale_old = &this->template getMaterialPropertyOldByName<Real>(
+            _base_name + "stabilization_neighbor_scale");
+        const auto initialization_time = _base_name + "stabilization_initial_time";
+        _initial_stabilization_time =
+            &this->template declarePropertyByName<Real>(initialization_time);
+        // Make the time stateful so it remains paired with beta across material reinitializations.
+        this->template getMaterialPropertyOldByName<Real>(initialization_time);
+      }
       _inverse_robin_tangent = &this->template declarePropertyByName<RankTwoTensor>(
           _base_name + "inverse_robin_tangent");
 
@@ -219,6 +235,12 @@ SCZMComputeDisplacementJumpBase<is_ad>::initQpStatefulProperties()
     (*_beta)[_qp] = 0.0;
     (*_primary_weight)[_qp] = 0.0;
   }
+  if (_primary_scale)
+  {
+    (*_primary_scale)[_qp] = 0.0;
+    (*_neighbor_scale)[_qp] = 0.0;
+    (*_initial_stabilization_time)[_qp] = this->_t;
+  }
 }
 
 template <bool is_ad>
@@ -315,25 +337,65 @@ SCZMComputeDisplacementJumpBase<is_ad>::stabilizationParameters(const RealVector
   // Stored every evaluation so that the frozen values are carried to the next time step
   auto & beta = (*_beta)[_qp];
   auto & primary_weight = (*_primary_weight)[_qp];
-  if ((*_beta_old)[_qp] > 0.0)
-  {
-    beta = (*_beta_old)[_qp];
-    primary_weight = (*_primary_weight_old)[_qp];
-  }
-  else if (!(beta > 0.0))
+  const bool initialized = (*_beta_old)[_qp] > 0.0;
+  // Before any accepted step, a cutback can leave a beta derived at the rejected trial time.
+  // Reinitialize once at the retry time, then keep beta and the weight fixed within Newton.
+  const bool derive =
+      !initialized && (!(beta > 0.0) || (_initial_stabilization_time &&
+                                         (*_initial_stabilization_time)[_qp] != this->_t));
+
+  // Side scales from the current bulk tangents
+  Real primary_scale = 0.0;
+  Real neighbor_scale = 0.0;
+  if (derive || _stabilization.timestep_update)
   {
     Real face_area = 0.0;
     for (const auto qp : make_range(this->_qrule->n_points()))
       face_area += this->_JxW[qp];
-    const auto parameters = Moose::Kokkos::SCZM::automaticStabilization(
-        _stabilization.gamma,
-        face_area,
+    primary_scale = Moose::Kokkos::SCZM::sideScale(
         Moose::Kokkos::SCZM::normalStiffness((*_tangent)[_qp], normal, _ndisp),
-        this->_current_elem->volume(),
+        face_area,
+        this->_current_elem->volume());
+    neighbor_scale = Moose::Kokkos::SCZM::sideScale(
         Moose::Kokkos::SCZM::normalStiffness((*_tangent_neighbor)[_qp], normal, _ndisp),
+        face_area,
         this->_neighbor_elem->volume());
+  }
+
+  if (_stabilization.timestep_update)
+  {
+    // A side whose current tangent gives no positive stiffness, such as a softening one, keeps its
+    // previously accepted scale
+    const auto accept = [](const Real scale, const Real old_scale)
+    { return scale > 0.0 && std::isfinite(scale) ? scale : old_scale; };
+    (*_primary_scale)[_qp] = accept(primary_scale, (*_primary_scale_old)[_qp]);
+    (*_neighbor_scale)[_qp] = accept(neighbor_scale, (*_neighbor_scale_old)[_qp]);
+  }
+
+  if (initialized)
+  {
+    beta = (*_beta_old)[_qp];
+    primary_weight = (*_primary_weight_old)[_qp];
+    // The old scales are those of the last evaluation of the last converged step, i.e. of the
+    // algorithmic tangent at its converged state. Fixed during the step, so the Jacobian is
+    // unchanged.
+    if (_stabilization.timestep_update && (*_primary_scale_old)[_qp] > 0.0 &&
+        (*_neighbor_scale_old)[_qp] > 0.0)
+    {
+      const auto parameters = Moose::Kokkos::SCZM::automaticStabilization(
+          _stabilization.gamma, (*_primary_scale_old)[_qp], (*_neighbor_scale_old)[_qp]);
+      beta = parameters.beta;
+      primary_weight = parameters.primary_weight;
+    }
+  }
+  else if (derive)
+  {
+    const auto parameters = Moose::Kokkos::SCZM::automaticStabilization(
+        _stabilization.gamma, primary_scale, neighbor_scale);
     beta = parameters.beta;
     primary_weight = parameters.primary_weight;
+    if (_initial_stabilization_time)
+      (*_initial_stabilization_time)[_qp] = this->_t;
     if (!(beta > 0.0) || !std::isfinite(beta))
     {
       // A user object producing the bulk tangent, such as a NEML2 model executor whose input

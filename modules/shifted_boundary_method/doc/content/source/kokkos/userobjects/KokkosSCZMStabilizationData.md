@@ -72,7 +72,7 @@ The object is passive with [!param](/UserObjects/KokkosSCZMStabilizationData/exe
 assembly and invalidate it in `residualSetup()` and `jacobianSetup()`. Residual-only
 assembly skips the tangents.
 
-The first evaluation computes and freezes the
+The first evaluation computes the
 [average traction weights](syntax/Physics/SolidMechanics/ShiftedCohesiveZone/index.md#weighted-traction-stabilization)
 and $\beta$ at each quadrature point, scaled by
 [!param](/UserObjects/KokkosSCZMStabilizationData/stabilization_gamma), from the normal stiffness
@@ -80,6 +80,10 @@ $k = n_i n_J n_k n_L C_{iJkL}$ of the bulk tangent on each side, taken from the 
 [!param](/UserObjects/KokkosSCZMStabilizationData/tangent), or from the recovered
 [!param](/UserObjects/KokkosSCZMStabilizationData/volume_tangent) with stress recovery. Automatic
 $\beta$ must be finite and positive.
+[!param](/UserObjects/KokkosSCZMStabilizationData/stabilization_update) controls when the parameters
+are refreshed. The default `initial` holds them for the run. With `timestep`, each accepted step
+supplies the normal stiffness scales for the next one. Checkpoints retain the scales and the
+active parameters so the next step uses the same tangent after restart.
 
 If the local Robin solve fails at any quadrature point, the object flags an exception through the
 problem so that the nonlinear solve stops and the time step can be cut back, instead of assembling

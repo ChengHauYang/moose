@@ -76,6 +76,12 @@ KokkosSCZMStabilizationData::KokkosSCZMStabilizationData(const InputParameters &
         declareRestartableData<std::vector<Real>>("stabilization_beta")),
     _restartable_primary_weight(
         declareRestartableData<std::vector<Real>>("stabilization_primary_weight")),
+    _restartable_candidate_side_scale(
+        declareRestartableData<std::vector<Real>>("stabilization_candidate_side_scale")),
+    _restartable_side_scale(declareRestartableData<std::vector<Real>>("stabilization_side_scale")),
+    // Recoverable like the problem time step it is compared with: a restart resets both, so the
+    // first restarted step promotes the candidate scales of the checkpointed converged state
+    _stabilization_step(declareRecoverableData<int>("stabilization_step", 0)),
     _beta_initialized(declareRestartableData<bool>("beta_initialized", false))
 {
   if (!_settings.enabled)
@@ -145,6 +151,11 @@ KokkosSCZMStabilizationData::KokkosSCZMStabilizationData(const KokkosSCZMStabili
     _restartable_stabilization_beta(object._restartable_stabilization_beta),
     _primary_weight(object._primary_weight),
     _restartable_primary_weight(object._restartable_primary_weight),
+    _candidate_side_scale(object._candidate_side_scale),
+    _restartable_candidate_side_scale(object._restartable_candidate_side_scale),
+    _restartable_side_scale(object._restartable_side_scale),
+    _stabilization_step(object._stabilization_step),
+    _initial_stabilization(object._initial_stabilization),
     _stabilized_traction(object._stabilized_traction),
     _auxiliary_jump(object._auxiliary_jump),
     _robin_W(object._robin_W),
@@ -303,12 +314,18 @@ KokkosSCZMStabilizationData::allocateArrays()
   _prepass_failure.create(1);
   _stabilization_beta.create(n_qps);
   _primary_weight.create(n_qps);
+  if (_settings.timestep_update)
+    _candidate_side_scale.create(2 * n_qps);
   if (_beta_initialized)
   {
     if (_restartable_stabilization_beta.size() != n_qps ||
         _restartable_primary_weight.size() != n_qps)
       mooseError("Recovered SCZM stabilization parameter size does not match the interface QP "
                  "layout.");
+    if (_settings.timestep_update && (_restartable_candidate_side_scale.size() != 2 * n_qps ||
+                                      _restartable_side_scale.size() != 2 * n_qps))
+      mooseError("Recovered SCZM stabilization side scales do not match the interface QP layout; "
+                 "'stabilization_update = timestep' cannot restart from a run without it.");
     for (const auto i : index_range(_restartable_stabilization_beta))
     {
       _stabilization_beta(i) = _restartable_stabilization_beta[i];
@@ -317,6 +334,60 @@ KokkosSCZMStabilizationData::allocateArrays()
     _stabilization_beta.copyToDevice();
     _primary_weight.copyToDevice();
   }
+}
+
+void
+KokkosSCZMStabilizationData::timestepSetup()
+{
+  Moose::Kokkos::InterfaceUserObject::timestepSetup();
+
+  if (!_settings.timestep_update || !_beta_initialized)
+    return;
+
+  if (_fe_problem.timeStep() > _stabilization_step)
+  {
+    updateStabilizationParameters();
+    _initial_stabilization = false;
+  }
+  else if (_initial_stabilization)
+  {
+    // A retry before the first accepted step must use the retry's initial tangent. It can depend
+    // on the trial time through the time increment or a preset boundary displacement.
+    _beta_initialized = false;
+    invalidateAssemblyCache();
+  }
+}
+
+void
+KokkosSCZMStabilizationData::updateStabilizationParameters()
+{
+  // A side whose latest normal stiffness is not positive (e.g. a softening bulk) cannot set a
+  // Robin scale; it keeps the scale it last contributed
+  for (const auto i : index_range(_restartable_side_scale))
+  {
+    const Real candidate = _restartable_candidate_side_scale[i];
+    if (candidate > 0.0 && std::isfinite(candidate))
+      _restartable_side_scale[i] = candidate;
+  }
+  for (const auto i : index_range(_stabilization_beta))
+  {
+    const auto parameters = Moose::Kokkos::SCZM::automaticStabilization(
+        _settings.gamma, _restartable_side_scale[2 * i], _restartable_side_scale[2 * i + 1]);
+    _stabilization_beta(i) = parameters.beta;
+    _primary_weight(i) = parameters.primary_weight;
+  }
+  adjustStabilizationParameters();
+  for (const auto i : index_range(_stabilization_beta))
+    if (!(_stabilization_beta(i) > 0.0) || !std::isfinite(_stabilization_beta(i)))
+      mooseError("SCZM stabilization beta must be finite and positive; check the normal "
+                 "directional bulk tangents and adjacent element volumes.");
+  // Update in place: the interface kernels share these device arrays
+  _stabilization_beta.copyToDevice();
+  _primary_weight.copyToDevice();
+  _restartable_stabilization_beta.assign(_stabilization_beta.begin(), _stabilization_beta.end());
+  _restartable_primary_weight.assign(_primary_weight.begin(), _primary_weight.end());
+  _stabilization_step = _fe_problem.timeStep();
+  invalidateAssemblyCache();
 }
 
 void
@@ -362,12 +433,27 @@ KokkosSCZMStabilizationData::ensurePrepared(const bool need_tangents)
                    "directional bulk tangents and adjacent element volumes.");
     _restartable_stabilization_beta.assign(_stabilization_beta.begin(), _stabilization_beta.end());
     _restartable_primary_weight.assign(_primary_weight.begin(), _primary_weight.end());
+    if (_settings.timestep_update)
+    {
+      _candidate_side_scale.copyToHost();
+      _restartable_side_scale.assign(_candidate_side_scale.begin(), _candidate_side_scale.end());
+      _initial_stabilization = true;
+    }
+    // A retry of this step after a failed solve must not adopt the scales of the failed solve
+    _stabilization_step = _fe_problem.timeStep();
     _beta_initialized = true;
   }
 
   _prepass_failure[0] = 0;
   _prepass_failure.copyToDevice();
   dispatch();
+  if (_settings.timestep_update)
+  {
+    // Two reals per interface QP; small next to the prepass itself
+    _candidate_side_scale.copyToHost();
+    _restartable_candidate_side_scale.assign(_candidate_side_scale.begin(),
+                                             _candidate_side_scale.end());
+  }
   _trial_provider->robinPrepass(*this);
   _prepass_failure.copyToHost();
   if (_prepass_failure[0])

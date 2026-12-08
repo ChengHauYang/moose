@@ -60,6 +60,7 @@ public:
   using InterfaceUserObject::operator();
 
   void initialSetup() override;
+  void timestepSetup() override;
   void initialize() override {}
   void compute() override {}
   void finalize() override {}
@@ -199,12 +200,17 @@ protected:
   void initializeRecovery();
 
   /**
-   * Host hook called once, after the first prepass has filled the host copies of
-   * _stabilization_beta and _primary_weight and before they are validated, stored for restart,
-   * and used by any traction. A derived class may rewrite both arrays in place, e.g. to compare
-   * another weighting against the automatic one; the caller copies them back to the device.
+   * Host hook called whenever the automatic parameters are derived, i.e. after the first prepass
+   * and, with 'stabilization_update = timestep', after every update at the start of a time step.
+   * The host copies of _stabilization_beta and _primary_weight then hold the automatic values;
+   * the hook runs before they are validated, stored for restart, and used by any traction. A
+   * derived class may rewrite both arrays in place, e.g. to compare another weighting against the
+   * automatic one; the caller copies them back to the device.
    */
   virtual void adjustStabilizationParameters() {}
+
+  /// Re-derives beta and the side weights from the side scales of the last converged solve
+  void updateStabilizationParameters();
 
   const unsigned int _ndisp;
   /// Total-Lagrangian kinematics; small strain keeps the identity deformation gradient and rotation
@@ -226,6 +232,22 @@ protected:
   Moose::Kokkos::Array<Real> _primary_weight;
   /// Host copy of the primary side weight, restored with the stabilization beta
   std::vector<Real> & _restartable_primary_weight;
+  /**
+   * With 'stabilization_update = timestep': side scales a = k |face| / |V| of the latest prepass,
+   * two per interface QP (primary, neighbor), in interface-face/QP order. The latest prepass of a
+   * converged solve evaluates the converged iterate, so at the start of the next time step these
+   * hold the scales of the converged bulk tangent.
+   */
+  Moose::Kokkos::Array<Real> _candidate_side_scale;
+  /// Host copy of _candidate_side_scale, refreshed after every prepass so that a checkpoint
+  /// written at the end of a time step carries the scales that the next step will use
+  std::vector<Real> & _restartable_candidate_side_scale;
+  /// Side scales from which the current beta and side weights were derived
+  std::vector<Real> & _restartable_side_scale;
+  /// Time step at which the current beta and side weights were derived
+  int & _stabilization_step;
+  /// The current parameters were initialized from a trial before any accepted bulk tangent.
+  bool _initial_stabilization = false;
   Moose::Kokkos::Array<Moose::Kokkos::Real3> _stabilized_traction;
   Moose::Kokkos::Array<Moose::Kokkos::Real3> _auxiliary_jump;
   Moose::Kokkos::Array<Moose::Kokkos::Real33> _robin_W;
@@ -288,7 +310,7 @@ KokkosSCZMStabilizationData::executeInterface(Datum & primary,
     const auto neighbor_qp = kokkosInterfaceNeighborQp(face, qp);
     const auto normal = _shifted ? _true_normals[index] : primary.normals(qp);
 
-    if (!_beta_initialized)
+    if (!_beta_initialized || _settings.timestep_update)
     {
       // The normal stiffness is taken from the same tangent as the bulk traction: the recovered
       // volume tangent with recovery, else the face tangent on each side
@@ -314,14 +336,22 @@ KokkosSCZMStabilizationData::executeInterface(Datum & primary,
         neighbor_stiffness = Moose::Kokkos::SCZM::normalStiffness(
             _tangent_neighbor(neighbor, neighbor_qp), normal, _ndisp);
       }
-      const auto parameters = Moose::Kokkos::SCZM::automaticStabilization(_settings.gamma,
-                                                                          face_area,
-                                                                          primary_stiffness,
-                                                                          primary_volume_measure,
-                                                                          neighbor_stiffness,
-                                                                          neighbor_volume_measure);
-      _stabilization_beta(index) = parameters.beta;
-      _primary_weight(index) = parameters.primary_weight;
+      const Real primary_scale =
+          Moose::Kokkos::SCZM::sideScale(primary_stiffness, face_area, primary_volume_measure);
+      const Real neighbor_scale =
+          Moose::Kokkos::SCZM::sideScale(neighbor_stiffness, face_area, neighbor_volume_measure);
+      if (_settings.timestep_update)
+      {
+        _candidate_side_scale(2 * index) = primary_scale;
+        _candidate_side_scale(2 * index + 1) = neighbor_scale;
+      }
+      if (!_beta_initialized)
+      {
+        const auto parameters = Moose::Kokkos::SCZM::automaticStabilization(
+            _settings.gamma, primary_scale, neighbor_scale);
+        _stabilization_beta(index) = parameters.beta;
+        _primary_weight(index) = parameters.primary_weight;
+      }
     }
 
     const Real primary_weight = _primary_weight(index);

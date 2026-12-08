@@ -66,10 +66,12 @@ protected:
 
   /**
    * The traction weights and the Robin parameter, computed from the bulk tangents on first use and
-   * then frozen. Beta is zero on an EXEC_INITIAL evaluation whose bulk tangents are not yet
-   * available.
+   * then frozen, or with stabilization_update = timestep re-derived at every later time step from
+   * the side scales of the last converged step. Beta is zero on an EXEC_INITIAL evaluation whose
+   * bulk tangents are not yet available.
    */
-  Moose::Kokkos::SCZM::StabilizationParameters stabilizationParameters(const RealVectorValue & normal);
+  Moose::Kokkos::SCZM::StabilizationParameters
+  stabilizationParameters(const RealVectorValue & normal);
 
   /**
    * Finds the traction-separation and global traction materials that evaluateTrialTraction()
@@ -116,6 +118,20 @@ protected:
   MaterialProperty<Real> * _primary_weight = nullptr;
   const MaterialProperty<Real> * _primary_weight_old = nullptr;
   ///@}
+
+  /// Current and old bulk stiffness per unit area of the element and neighbor sides, from which
+  /// beta and the weights follow, with stabilization_update = timestep. The current value is that
+  /// of the latest evaluation, or the old value where the latest bulk tangent gives a nonpositive
+  /// stiffness, so the old value is that of the last evaluation of the last converged step.
+  ///@{
+  MaterialProperty<Real> * _primary_scale = nullptr;
+  const MaterialProperty<Real> * _primary_scale_old = nullptr;
+  MaterialProperty<Real> * _neighbor_scale = nullptr;
+  const MaterialProperty<Real> * _neighbor_scale_old = nullptr;
+  ///@}
+
+  /// Time of the trial from which an adaptive beta was derived before the first accepted step.
+  MaterialProperty<Real> * _initial_stabilization_time = nullptr;
 
   /// Inverse Robin tangent S, with which the kernels weight the cohesive traction derivatives
   MaterialProperty<RankTwoTensor> * _inverse_robin_tangent = nullptr;

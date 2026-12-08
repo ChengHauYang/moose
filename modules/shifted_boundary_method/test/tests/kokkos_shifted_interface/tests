@@ -1839,6 +1839,188 @@
       compute_devices = 'cpu cuda xpu'
     []
   []
+  # The St. Venant-Kirchhoff normal stiffness varies with strain, so the interface displacements
+  # distinguish accepted tangent updates from stale or rejected ones.
+  [timestep_stabilization_update]
+    requirement = 'The shifted cohesive-zone formulation shall recompute the weighted traction stabilization parameters at the start of every time step from the last converged state'
+    design = 'KokkosSCZMStabilizationData.md SCZMComputeDisplacementJumpTotalLagrangian.md'
+    # Recovery does not rebuild the interface neighbor state; see sczm_angled_kokkos_matches_host
+    [native]
+      type = CSVDiff
+      input = sczm_tl_3d_weighted_native.i
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 file_base=sczm_tl_3d_timestep_update_out'
+      csvdiff = sczm_tl_3d_timestep_update_out.csv
+      detail = 'with Kokkos over several load steps,'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [jacobian]
+      type = PetscJacobianTester
+      input = sczm_tl_3d_weighted_native.i
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Outputs/csv=false'
+      run_sim = true
+      ratio_tol = 1e-7
+      # Same tolerance as weighted_traction_stabilization/total_lagrangian
+      difference_tol = 1e-4
+      detail = 'with a consistent Jacobian after the parameters change,'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [time_sequence]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_reject_step.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 Executioner/TimeStepper/type=TimeSequenceStepper '
+                 'Executioner/TimeStepper/time_sequence="0.5 0.75 1.25 1.75" '
+                 'file_base=sczm_tl_3d_time_sequence_out'
+      csvdiff = sczm_tl_3d_time_sequence_out.csv
+      detail = 'over a nonuniform time sequence,'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [rejected_step]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_reject_step.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 file_base=sczm_tl_3d_rejected_step_out'
+      # The gold is a symlink to sczm_tl_3d_time_sequence_out.csv: the retried step must use the
+      # parameters of the last accepted step, not those of the rejected one
+      csvdiff = sczm_tl_3d_rejected_step_out.csv
+      detail = 'without adopting the parameters of a converged but rejected step,'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [first_time_sequence]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_reject_first_step.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 Executioner/TimeStepper/type=TimeSequenceStepper '
+                 'Executioner/TimeStepper/time_sequence="0.25 0.75 1.25 1.75" '
+                 'file_base=sczm_tl_3d_first_time_sequence_out'
+      csvdiff = sczm_tl_3d_first_time_sequence_out.csv
+      detail = 'when starting directly on the nonuniform sequence of a first-step retry,'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [first_rejected_step]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_reject_first_step.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 file_base=sczm_tl_3d_first_rejected_step_out'
+      csvdiff = sczm_tl_3d_first_rejected_step_out.csv
+      detail = 'and when retrying the first step with the initial tangent at the reduced time,'
+      expect_out = 'Aborting as solve did not converge'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [restart_checkpoint]
+      type = RunApp
+      input = sczm_tl_3d_weighted_native.i
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=2 Outputs/checkpoint=true '
+                 'file_base=sczm_tl_3d_timestep_update_checkpoint_out'
+      detail = 'and, after a restart that resets the time step number,'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    [restart]
+      type = CSVDiff
+      input = sczm_tl_3d_weighted_native.i
+      prereq = 'timestep_stabilization_update/restart_checkpoint'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=2 '
+                 'Problem/restart_file_base=sczm_tl_3d_timestep_update_checkpoint_out_cp/LATEST '
+                 'file_base=sczm_tl_3d_timestep_update_restart_out'
+      # The gold holds the last three rows of sczm_tl_3d_timestep_update_out.csv
+      csvdiff = sczm_tl_3d_timestep_update_restart_out.csv
+      detail = 'matching the uninterrupted solution, and'
+      capabilities = 'kokkos & libtorch & neml2'
+      compute_devices = 'cpu cuda xpu'
+      recover = false
+    []
+    # The host tests reuse the Kokkos golds through symlinks: both evaluate the same side scales
+    # from the same St. Venant-Kirchhoff tangent, and agree to about 1e-13 relative
+    [host]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_host.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 file_base=sczm_tl_3d_timestep_update_host_out'
+      csvdiff = sczm_tl_3d_timestep_update_host_out.csv
+      detail = 'on the host, matching the Kokkos solution over several load steps,'
+      capabilities = 'kokkos & libtorch & neml2'
+      recover = false
+    []
+    [host_jacobian]
+      type = PetscJacobianTester
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_host.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Outputs/csv=false'
+      run_sim = true
+      ratio_tol = 1e-7
+      # Same tolerance as weighted_traction_stabilization/total_lagrangian
+      difference_tol = 1e-4
+      detail = 'on the host with a consistent Jacobian after the parameters change,'
+      capabilities = 'kokkos & libtorch & neml2'
+      recover = false
+    []
+    [host_rejected_step]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_host.i '
+              'sczm_tl_3d_weighted_reject_step.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 file_base=sczm_tl_3d_rejected_step_host_out'
+      # The gold is a symlink to sczm_tl_3d_time_sequence_out.csv
+      csvdiff = sczm_tl_3d_rejected_step_host_out.csv
+      detail = 'on the host without adopting the parameters of a converged but rejected step,'
+      capabilities = 'kokkos & libtorch & neml2'
+      recover = false
+    []
+    [host_first_rejected_step]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_host.i '
+              'sczm_tl_3d_weighted_reject_first_step.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=4 file_base=sczm_tl_3d_first_rejected_step_host_out'
+      csvdiff = sczm_tl_3d_first_rejected_step_host_out.csv
+      detail = 'on the host when retrying the first step with the initial tangent at the reduced time,'
+      expect_out = 'Aborting as solve did not converge'
+      capabilities = 'kokkos & libtorch & neml2'
+      recover = false
+    []
+    [host_restart_checkpoint]
+      type = RunApp
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_host.i'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=2 Outputs/checkpoint=true '
+                 'file_base=sczm_tl_3d_timestep_update_checkpoint_host_out'
+      detail = 'on the host and, after a restart,'
+      capabilities = 'kokkos & libtorch & neml2'
+      recover = false
+    []
+    [host_restart]
+      type = CSVDiff
+      input = 'sczm_tl_3d_weighted_native.i sczm_tl_3d_weighted_host.i'
+      prereq = 'timestep_stabilization_update/host_restart_checkpoint'
+      cli_args = 'Physics/SolidMechanics/ShiftedCohesiveZone/sczm/stabilization_update=timestep '
+                 'Executioner/num_steps=2 '
+                 'Problem/restart_file_base=sczm_tl_3d_timestep_update_checkpoint_host_out_cp/LATEST '
+                 'file_base=sczm_tl_3d_timestep_update_restart_host_out'
+      # The gold is a symlink to sczm_tl_3d_timestep_update_restart_out.csv
+      csvdiff = sczm_tl_3d_timestep_update_restart_host_out.csv
+      detail = 'matching the uninterrupted solution.'
+      capabilities = 'kokkos & libtorch & neml2'
+      recover = false
+    []
+  []
   [bilinear_mixed_mode_neml2_weighted_traction]
     requirement = 'The Kokkos shifted cohesive-zone formulation shall evaluate a stateful NEML2 traction-separation model during generalized weighted-traction stabilization, advancing its damage and history from the converged auxiliary jump to match the native KokkosBiLinearMixedModeTraction solution through softening and unloading'
     design = 'KokkosSCZMStabilizationData.md'

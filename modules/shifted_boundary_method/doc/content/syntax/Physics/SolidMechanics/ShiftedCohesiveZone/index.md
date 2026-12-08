@@ -148,21 +148,29 @@ law, $\mathbf{J}_d$ can lie past the peak while the interface is loaded well bel
 Starting at zero reaches the undamaged root; the iteration restarts at $\mathbf{J}_d$ only when it
 finds no undamaged root.
 
-Neither the weights nor the Robin parameter is an input. The first evaluation derives them at each
-paired quadrature point from the bulk tangent on each side,
+The first evaluation derives the weights and the Robin parameter at each paired quadrature point
+from the bulk tangent on each side.
 
 !equation
 w^\mp = \frac{a^\pm}{a^- + a^+}, \qquad
 \beta = 2\gamma\,\frac{a^- a^+}{a^- + a^+}, \qquad
 a^\pm = \frac{k^\pm\lvert F\rvert}{V^\pm}, \qquad
-k^\pm = N_i N_J C^\pm_{iJkL} N_k N_L,
+k^\pm = N_i N_J C^\pm_{iJkL} N_k N_L.
 
-and freezes them for all later assemblies, including across restart. Here $\gamma$ is
+Here $\gamma$ is
 [!param](/Physics/SolidMechanics/ShiftedCohesiveZone/ShiftedCohesiveZoneAction/stabilization_gamma)
 (default 5), $\lvert F\rvert$ is the interface face area, $V^\pm$ are the adjacent element volumes,
 so that $V^\pm/\lvert F\rvert$ is the element normal length, and $\mathbf{C}^\pm$ is the
 [!param](/Physics/SolidMechanics/ShiftedCohesiveZone/ShiftedCohesiveZoneAction/tangent) property
 evaluated on the interface face. For an isotropic linear elastic bulk, $k = \lambda + 2\mu$.
+
+[!param](/Physics/SolidMechanics/ShiftedCohesiveZone/ShiftedCohesiveZoneAction/stabilization_update)
+defaults to `initial`, which holds the first valid weights and $\beta$ across steps and restarts.
+Use `timestep` to recompute these parameters from the last accepted bulk tangent and hold them
+fixed during each nonlinear solve. A cutback after an accepted step reuses that step's scales.
+Before the first accepted step, the retry initializes from its own starting tangent. Once an
+accepted normal stiffness is available, a nonpositive or non-finite candidate retains the
+previous valid scale for that side.
 
 The softer side gets the larger weight, and $\beta$ is $\gamma$ times the harmonic mean of
 $a^-$ and $a^+$. Stability requires $\beta$ to bound the bulk traction term by the trace inequality,

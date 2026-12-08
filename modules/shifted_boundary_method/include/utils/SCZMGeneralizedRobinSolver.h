@@ -571,6 +571,23 @@ struct StabilizationParameters
  * Methods Appl. Mech. Eng. 225-228, 2012). Equal sides give equal weights and beta = gamma a.
  */
 SCZM_KOKKOS_FUNCTION StabilizationParameters
+automaticStabilization(const Real gamma, const Real primary_scale, const Real neighbor_scale)
+{
+  const Real sum = primary_scale + neighbor_scale;
+  StabilizationParameters parameters;
+  parameters.primary_weight = neighbor_scale / sum;
+  parameters.beta = 2.0 * gamma * primary_scale * neighbor_scale / sum;
+  return parameters;
+}
+
+/// Bulk stiffness per unit area a = k |face| / |V| of one side, the scale of automaticStabilization
+SCZM_KOKKOS_FUNCTION Real
+sideScale(const Real stiffness, const Real face_area, const Real volume)
+{
+  return stiffness * face_area / volume;
+}
+
+SCZM_KOKKOS_FUNCTION StabilizationParameters
 automaticStabilization(const Real gamma,
                        const Real face_area,
                        const Real primary_stiffness,
@@ -578,13 +595,9 @@ automaticStabilization(const Real gamma,
                        const Real neighbor_stiffness,
                        const Real neighbor_volume)
 {
-  const Real primary = primary_stiffness * face_area / primary_volume;
-  const Real neighbor = neighbor_stiffness * face_area / neighbor_volume;
-  const Real sum = primary + neighbor;
-  StabilizationParameters parameters;
-  parameters.primary_weight = neighbor / sum;
-  parameters.beta = 2.0 * gamma * primary * neighbor / sum;
-  return parameters;
+  return automaticStabilization(gamma,
+                                sideScale(primary_stiffness, face_area, primary_volume),
+                                sideScale(neighbor_stiffness, face_area, neighbor_volume));
 }
 } // namespace Moose::Kokkos::SCZM
 

@@ -853,7 +853,8 @@ ShiftedCohesiveZoneAction::customizeCZMInterfaceKernelParameters(InputParameters
         params.set<MaterialPropertyName>(name) = getParam<MaterialPropertyName>(name);
   }
   if (params.have_parameter<MooseEnum>("stabilization"))
-    params.applySpecificParameters(parameters(), {"stabilization", "stabilization_gamma"});
+    params.applySpecificParameters(
+        parameters(), {"stabilization", "stabilization_gamma", "stabilization_update"});
   if (params.isParamValid("stress"))
     params.set<MaterialPropertyName>("stress") =
         _strain == Strain::Finite && !isParamSetByUser("stress")
@@ -919,7 +920,8 @@ ShiftedCohesiveZoneAction::customizeCZMDisplacementJumpMaterialParameters(
   // The host jump material solves the weighted traction stabilization from the bulk stress
   if (params.have_parameter<MooseEnum>("stabilization"))
   {
-    params.applySpecificParameters(parameters(), {"stabilization", "stabilization_gamma"});
+    params.applySpecificParameters(
+        parameters(), {"stabilization", "stabilization_gamma", "stabilization_update"});
     if (isParamSetByUser("stress"))
       params.set<MaterialPropertyName>("stress") = getParam<MaterialPropertyName>("stress");
     if (isParamSetByUser("tangent"))
