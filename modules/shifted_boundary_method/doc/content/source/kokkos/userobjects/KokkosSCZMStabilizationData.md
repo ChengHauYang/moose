@@ -89,6 +89,13 @@ If the local Robin solve fails at any quadrature point, the object flags an exce
 problem so that the nonlinear solve stops and the time step can be cut back, instead of assembling
 an invalid traction.
 
+## Element-linear stress recovery
+
+With `stress_recovery = element_linear`, setup reuses the complete orthogonal decomposition for targets with identical ordered,
+centered volume quadrature-point samples. The cache is local to recovery setup
+on each MPI rank. Each target still uses its own position to solve for the
+recovery weights.
+
 !syntax parameters /UserObjects/KokkosSCZMStabilizationData
 
 !syntax inputs /UserObjects/KokkosSCZMStabilizationData

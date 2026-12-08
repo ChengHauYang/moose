@@ -25,6 +25,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <string>
+#include <unordered_map>
 
 registerKokkosInterfaceUserObject("ShiftedBoundaryMethodApp", KokkosSCZMStabilizationData);
 
@@ -617,6 +620,18 @@ KokkosSCZMStabilizationData::initializeRecovery()
   if (!_element_linear_recovery || _recovery_initialized)
     return;
 
+  TIME_SECTION("initializeRecovery", 2, "Initializing SCZM Stress Recovery");
+
+  using CODType = Eigen::CompleteOrthogonalDecomposition<RealEigenMatrix>;
+  struct CachedElementSamples
+  {
+    Point centroid;
+    std::vector<Point> points;
+    const CODType * cod = nullptr;
+  };
+  std::unordered_map<std::string, std::unique_ptr<CODType>> cod_cache;
+  std::unordered_map<dof_id_type, CachedElementSamples> elem_sample_cache;
+
   dof_id_type n_qps = 0;
   dof_id_type n_weights = 0;
   Real maximum_amplification = 0.0;
@@ -724,32 +739,79 @@ KokkosSCZMStabilizationData::initializeRecovery()
                          basis_size,
                          " samples required for affine stress recovery.");
 
-            RealEigenMatrix design(n_volume_qps, basis_size);
-            for (const auto volume_qp : make_range(n_volume_qps))
+            auto elem_it = elem_sample_cache.find(elem->id());
+            if (elem_it == elem_sample_cache.end())
             {
-              const auto point = volume.q_point(volume_qp);
-              reproduction_points[volume_qp] = Point(point(0), point(1), point(2));
-              design(volume_qp, 0) = 1.0;
-              for (const auto component : make_range(elem->dim()))
+              CachedElementSamples samples;
+              samples.points.resize(n_volume_qps);
+              Point centroid;
+              for (const auto volume_qp : make_range(n_volume_qps))
               {
-                if (!std::isfinite(point(component)))
-                  paramError("stress_recovery",
-                             "Element ",
-                             elem->id(),
-                             " has a non-finite volume quadrature point.");
-                design(volume_qp, component + 1) = point(component) - target_point(component);
+                const auto point = volume.q_point(volume_qp);
+                for (const auto component : make_range(elem->dim()))
+                  if (!std::isfinite(point(component)))
+                    paramError("stress_recovery",
+                               "Element ",
+                               elem->id(),
+                               " has a non-finite volume quadrature point.");
+                samples.points[volume_qp] = Point(point(0), point(1), point(2));
+                centroid += samples.points[volume_qp];
               }
+              centroid /= static_cast<Real>(n_volume_qps);
+              samples.centroid = centroid;
+
+              // Key by exact IEEE-754 bytes of the centered QP offsets so only identical design
+              // matrices share a COD factorization.
+              std::string cod_key;
+              cod_key.reserve(sizeof(int) + 2 * sizeof(unsigned int) +
+                              n_volume_qps * elem->dim() * sizeof(Real));
+              const int elem_type_int = static_cast<int>(elem->type());
+              const unsigned int dim_u = elem->dim();
+              cod_key.append(reinterpret_cast<const char *>(&elem_type_int), sizeof(elem_type_int));
+              cod_key.append(reinterpret_cast<const char *>(&dim_u), sizeof(dim_u));
+              cod_key.append(reinterpret_cast<const char *>(&n_volume_qps), sizeof(n_volume_qps));
+              for (const auto volume_qp : make_range(n_volume_qps))
+                for (const auto component : make_range(elem->dim()))
+                {
+                  Real centered = samples.points[volume_qp](component) - centroid(component);
+                  if (centered == 0.0)
+                    centered = 0.0;
+                  cod_key.append(reinterpret_cast<const char *>(&centered), sizeof(centered));
+                }
+
+              auto cod_it = cod_cache.find(cod_key);
+              if (cod_it == cod_cache.end())
+              {
+                RealEigenMatrix design(n_volume_qps, basis_size);
+                for (const auto volume_qp : make_range(n_volume_qps))
+                {
+                  design(volume_qp, 0) = 1.0;
+                  for (const auto component : make_range(elem->dim()))
+                    design(volume_qp, component + 1) =
+                        samples.points[volume_qp](component) - centroid(component);
+                }
+                auto decomposition = std::make_unique<CODType>(design.transpose());
+                if (decomposition->rank() != basis_size)
+                  paramError("stress_recovery",
+                             "Volume quadrature points on element ",
+                             elem->id(),
+                             " are rank deficient for affine stress recovery.");
+                cod_it = cod_cache.emplace(std::move(cod_key), std::move(decomposition)).first;
+              }
+              samples.cod = cod_it->second.get();
+              elem_it = elem_sample_cache.emplace(elem->id(), std::move(samples)).first;
             }
 
-            const auto decomposition = design.transpose().completeOrthogonalDecomposition();
-            if (decomposition.rank() != basis_size)
-              paramError("stress_recovery",
-                         "Volume quadrature points on element ",
-                         elem->id(),
-                         " are rank deficient for affine stress recovery.");
-            RealEigenVector target = RealEigenVector::Zero(basis_size);
-            target(0) = 1.0;
-            weights = decomposition.solve(target);
+            const auto & cached = elem_it->second;
+            reproduction_points = cached.points;
+            // Shifting both the design matrix and the RHS by the element QP centroid preserves the
+            // exact affine constraint set sum(w_q)=1, sum(w_q x_q)=x_t and therefore the same
+            // minimum-norm least-squares weights.
+            RealEigenVector rhs(basis_size);
+            rhs(0) = 1.0;
+            for (const auto component : make_range(elem->dim()))
+              rhs(component + 1) = target_point(component) - cached.centroid(component);
+            weights = cached.cod->solve(rhs);
           }
 
           Real coordinate_scale = std::max(1.0, reproduction_target.norm());
