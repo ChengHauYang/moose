@@ -67,8 +67,8 @@ Assembly::init()
   // Initialize quadrature and shape data
 
   initQuadrature();
-  certifyAffineSubdomains();
   initShape();
+  certifyUniformSubdomains();
   cachePhysicalMap();
 }
 
@@ -302,13 +302,16 @@ Assembly::initQuadrature()
 }
 
 void
-Assembly::certifyAffineSubdomains()
+Assembly::certifyUniformSubdomains()
 {
   // The certificate belongs to the mesh and quadrature of this assembly initialization.
-  _subdomain_affine.destroy();
+  _subdomain_uniform.destroy();
   _affine_inv_jacobian.destroy();
   _affine_jxw.destroy();
   _affine_qp_offset.destroy();
+  _uniform_face_jxw.destroy();
+  _uniform_face_normal.destroy();
+  _uniform_face_qp_offset.destroy();
 
   if ((_dimension != 2 && _dimension != 3) || _problem.haveDisplaced() ||
       _problem.adaptivity().isOn())
@@ -341,6 +344,8 @@ Assembly::certifyAffineSubdomains()
   std::vector<Real> min_extent(3 * num_subdomains, std::numeric_limits<Real>::max());
   std::vector<Real> max_extent(3 * num_subdomains, 0.0);
   std::vector<unsigned int> elem_type_ids(num_subdomains, libMesh::invalid_uint);
+  std::vector<ContiguousElementID> representative_elems(num_subdomains,
+                                                         libMesh::DofObject::invalid_id);
 
   for (const auto sid : make_range(num_subdomains))
     eligible[sid] = _coord_type[sid] == Moose::COORD_XYZ;
@@ -403,7 +408,7 @@ Assembly::certifyAffineSubdomains()
     if (elem_type_id == libMesh::invalid_uint)
     {
       elem_type_id = kokkosMesh().getElementTypeID(elem);
-      // A single reference rule is cached per subdomain and element type/p-level.
+      // A single volume and face reference rule is cached per subdomain and element type/p-level.
       const auto & points = _q_points(sid, elem_type_id);
       const auto & weights = _weights(sid, elem_type_id);
       if (!weights.size() || points.size() != weights.size())
@@ -419,7 +424,35 @@ Assembly::certifyAffineSubdomains()
             break;
           }
         }
+
+      const auto & face_points = _q_points_face(sid, elem_type_id);
+      const auto & face_weights = _weights_face(sid, elem_type_id);
+      if (face_points.size() != ref_elem.n_sides() || face_weights.size() != ref_elem.n_sides())
+        eligible[sid] = 0;
+      else
+        for (const auto side : ref_elem.side_index_range())
+        {
+          if (!face_weights[side].size() ||
+              face_points[side].size() != face_weights[side].size())
+          {
+            eligible[sid] = 0;
+            break;
+          }
+          for (const auto qp : make_range(face_weights[side].size()))
+          {
+            const auto & xi = face_points[side][qp];
+            if (!std::isfinite(xi(0)) || !std::isfinite(xi(1)) || !std::isfinite(xi(2)) ||
+                !std::isfinite(face_weights[side][qp]))
+            {
+              eligible[sid] = 0;
+              break;
+            }
+          }
+        }
     }
+
+    if (representative_elems[sid] == libMesh::DofObject::invalid_id)
+      representative_elems[sid] = kokkosMesh().getContiguousElementID(elem);
 
     if (is_local)
       ++local_count[sid];
@@ -461,16 +494,18 @@ Assembly::certifyAffineSubdomains()
     if (!uniform || !(det_j > 0) || !std::isfinite(det_j))
       continue;
 
-    if (!_subdomain_affine.size())
+    if (!_subdomain_uniform.size())
     {
-      _subdomain_affine.create(num_subdomains);
-      _subdomain_affine = false;
+      _subdomain_uniform.create(num_subdomains);
+      _subdomain_uniform = false;
       _affine_inv_jacobian.create(num_subdomains);
       _affine_jxw.create(num_subdomains);
       _affine_qp_offset.create(num_subdomains);
+      _uniform_face_jxw.create(num_subdomains);
+      _uniform_face_normal.create(num_subdomains);
+      _uniform_face_qp_offset.create(num_subdomains);
     }
 
-    _subdomain_affine[sid] = true;
     _affine_inv_jacobian[sid] = inv_j;
 
     const auto & weights = _weights(sid, elem_type_id);
@@ -486,21 +521,48 @@ Assembly::certifyAffineSubdomains()
           Real3(0.5 * (xi(0) + 1.0) * h(0), 0.5 * (xi(1) + 1.0) * h(1), 0.5 * (xi(2) + 1.0) * h(2));
     }
 
+    const auto & info = kokkosMesh().getElementInfo(representative_elems[sid]);
+    const auto origin = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info.id, 0));
+    const auto & face_weights = _weights_face(sid, elem_type_id);
+    _uniform_face_jxw[sid].create(ref_elem.n_sides());
+    _uniform_face_normal[sid].create(ref_elem.n_sides());
+    _uniform_face_qp_offset[sid].create(ref_elem.n_sides());
+    for (const auto side : ref_elem.side_index_range())
+    {
+      _uniform_face_jxw[sid][side].create(face_weights[side].size());
+      _uniform_face_qp_offset[sid][side].create(face_weights[side].size());
+      for (const auto qp : make_range(face_weights[side].size()))
+      {
+        Real jxw;
+        Real3 point;
+        Real3 normal;
+        computePhysicalMap(info, side, qp, nullptr, &jxw, &point, &normal);
+        _uniform_face_jxw[sid][side][qp] = jxw;
+        _uniform_face_qp_offset[sid][side][qp] = point - origin;
+        if (qp == 0)
+          _uniform_face_normal[sid][side] = normal;
+      }
+    }
+
+    _subdomain_uniform[sid] = true;
     counts[0] += local_count[sid];
   }
 
   _problem.comm().sum(counts);
   if (counts[0])
-    _problem.console() << "Kokkos assembly shares the affine " << (dim == 2 ? "QUAD4" : "HEX8")
-                       << " volume physical map of " << counts[0] << " of " << counts[1]
+    _problem.console() << "Kokkos assembly shares the uniform " << (dim == 2 ? "QUAD4" : "HEX8")
+                       << " volume and face physical maps of " << counts[0] << " of " << counts[1]
                        << " elements." << std::endl;
 
-  if (_subdomain_affine.size())
+  if (_subdomain_uniform.size())
   {
-    _subdomain_affine.copyToDevice();
+    _subdomain_uniform.copyToDevice();
     _affine_inv_jacobian.copyToDevice();
     _affine_jxw.copyToDeviceNested();
     _affine_qp_offset.copyToDeviceNested();
+    _uniform_face_jxw.copyToDeviceNested();
+    _uniform_face_normal.copyToDeviceNested();
+    _uniform_face_qp_offset.copyToDeviceNested();
   }
 }
 
@@ -866,7 +928,7 @@ Assembly::cachePhysicalMap()
   for (auto subdomain : _mesh.meshSubdomains())
   {
     auto sid = kokkosMesh().getContiguousSubdomainID(subdomain);
-    if (hasSharedAffinePhysicalMap(sid))
+    if (isUniformSubdomain(sid))
       continue;
 
     const auto n_qps = _n_subdomain_qps[sid];
@@ -892,7 +954,7 @@ KOKKOS_FUNCTION void
 Assembly::operator()(const ThreadID tid) const
 {
   auto info = kokkosMesh().getElementInfo(tid);
-  if (hasSharedAffinePhysicalMap(info.subdomain))
+  if (isUniformSubdomain(info.subdomain))
     return;
 
   const auto offset = getQpOffset(info);

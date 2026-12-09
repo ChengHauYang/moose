@@ -19,7 +19,8 @@
       cli_args = 'Outputs/csv=false'
       ratio_tol = 1e-7
       difference_tol = 1e-7
-      detail = 'on a hexahedral mesh with separate variables on the two subdomains, and'
+      expect_out = 'shares the uniform HEX8 volume and face physical maps of 32 of 32 elements'
+      detail = 'on a uniform hexahedral mesh with separate variables on the two subdomains, and'
       capabilities = kokkos
       compute_devices = 'cpu cuda xpu'
     []
@@ -58,7 +59,8 @@
     type = CSVDiff
     input = interface_user_object.i
     csvdiff = interface_user_object_out.csv
-    requirement = 'The Kokkos system shall dispatch a user object once per oriented interface face and provide primary and mapped neighbor quadrature-point data to its device hook.'
+    expect_out = 'shares the uniform QUAD4 volume and face physical maps of 24 of 24 elements'
+    requirement = 'The Kokkos system shall dispatch a user object once per oriented interface face and provide primary and mapped neighbor quadrature-point data to its device hook using shared physical maps on uniform QUAD4 subdomains.'
     design = 'syntax/Kokkos/index.md'
     capabilities = kokkos
     compute_devices = 'cpu cuda xpu'

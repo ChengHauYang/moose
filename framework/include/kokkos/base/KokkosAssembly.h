@@ -300,14 +300,14 @@ public:
     return _is_vector_fe_type[fe_type];
   }
   /**
-   * Get whether all elements of a subdomain share one affine volume physical map, which holds for
-   * uniform axis-aligned QUAD4 (2D) or HEX8 (3D) elements in Cartesian coordinates
+   * Get whether every local and ghost element of a subdomain has the same axis-aligned Cartesian
+   * QUAD4 (2D) or HEX8 (3D) map and uses the cached volume and face quadrature rules
    * @param subdomain The contiguous subdomain ID
-   * @returns Whether the subdomain shares an affine volume physical map
+   * @returns Whether the subdomain has certified uniform geometry
    */
-  KOKKOS_FUNCTION bool hasSharedAffinePhysicalMap(ContiguousSubdomainID subdomain) const
+  KOKKOS_FUNCTION bool isUniformSubdomain(ContiguousSubdomainID subdomain) const
   {
-    return _subdomain_affine.size() && _subdomain_affine[subdomain];
+    return _subdomain_uniform.size() && _subdomain_uniform[subdomain];
   }
   /**
    * Get the shared affine inverse Jacobian for a certified subdomain
@@ -323,6 +323,26 @@ public:
   {
     return _affine_jxw[subdomain][qp];
   }
+  /** Get the shared face JxW for a certified uniform subdomain, side, and quadrature point. */
+  KOKKOS_FUNCTION Real getUniformFaceJxW(ContiguousSubdomainID subdomain,
+                                         unsigned int side,
+                                         unsigned int qp) const
+  {
+    return _uniform_face_jxw[subdomain][side][qp];
+  }
+  /** Get the shared outward normal for a certified uniform subdomain and side. */
+  KOKKOS_FUNCTION const Real3 &
+  getUniformFaceNormal(ContiguousSubdomainID subdomain, unsigned int side) const
+  {
+    return _uniform_face_normal[subdomain][side];
+  }
+  /** Get a face quadrature point's offset from element node 0. */
+  KOKKOS_FUNCTION const Real3 & getUniformFaceQpOffset(ContiguousSubdomainID subdomain,
+                                                       unsigned int side,
+                                                       unsigned int qp) const
+  {
+    return _uniform_face_qp_offset[subdomain][side][qp];
+  }
   /**
    * Get the inverse of Jacobian matrix of an element quadrature point
    * @param info The element information object
@@ -331,7 +351,7 @@ public:
    */
   KOKKOS_FUNCTION Real33 getJacobian(ElementInfo info, unsigned int qp) const
   {
-    if (hasSharedAffinePhysicalMap(info.subdomain))
+    if (isUniformSubdomain(info.subdomain))
       return _affine_inv_jacobian[info.subdomain];
 
     return _jacobian[info.subdomain][getQpOffset(info) + qp];
@@ -344,7 +364,7 @@ public:
    */
   KOKKOS_FUNCTION Real getJxW(ElementInfo info, unsigned int qp) const
   {
-    if (hasSharedAffinePhysicalMap(info.subdomain))
+    if (isUniformSubdomain(info.subdomain))
       return _affine_jxw[info.subdomain][qp];
 
     return _jxw[info.subdomain][getQpOffset(info) + qp];
@@ -362,7 +382,7 @@ public:
    */
   KOKKOS_FUNCTION Real3 getQPoint(ElementInfo info, unsigned int qp) const
   {
-    if (hasSharedAffinePhysicalMap(info.subdomain))
+    if (isUniformSubdomain(info.subdomain))
       return kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info.id, 0)) +
              _affine_qp_offset[info.subdomain][qp];
 
@@ -426,9 +446,9 @@ private:
    */
   void initQuadrature();
   /**
-   * Certify subdomains whose elements share one affine volume physical map
+   * Certify subdomains whose elements share uniform volume and face physical maps
    */
-  void certifyAffineSubdomains();
+  void certifyUniformSubdomains();
   /**
    * Initialize shape data
    */
@@ -554,13 +574,22 @@ private:
   Array<Array<Real3>> _xyz;
   ///@}
   /**
-   * Shared volume physical map data of certified uniform Cartesian QUAD4 or HEX8 subdomains
+   * Shared physical map data of certified uniform Cartesian QUAD4 or HEX8 subdomains.
+   *
+   * The reference axes must follow the positively oriented physical x, y, and z axes. The inverse
+   * Jacobian and volume JxW depend only on the subdomain and volume qp. Face JxW and outward normal
+   * additionally depend on the reference side, while each physical qp is reconstructed from element
+   * node 0 and a subdomain/side/qp offset. This representation is valid only for the volume and face
+   * quadrature rules certified during initialization.
    */
   ///@{
-  Array<bool> _subdomain_affine;
+  Array<bool> _subdomain_uniform;
   Array<Real33> _affine_inv_jacobian;
   Array<Array<Real>> _affine_jxw;
   Array<Array<Real3>> _affine_qp_offset;
+  Array<Array<Array<Real>>> _uniform_face_jxw;
+  Array<Array<Real3>> _uniform_face_normal;
+  Array<Array<Array<Real3>>> _uniform_face_qp_offset;
   ///@}
 
   /**
@@ -601,7 +630,7 @@ Assembly::computePhysicalMap(const ElementInfo info,
   auto eid = info.id;
   auto elem_type = info.type;
 
-  if (hasSharedAffinePhysicalMap(sid))
+  if (isUniformSubdomain(sid))
   {
     if (jacobian)
       *jacobian = getAffineJacobian(sid);
@@ -657,6 +686,21 @@ Assembly::computePhysicalMap(const ElementInfo info,
   auto sid = info.subdomain;
   auto eid = info.id;
   auto elem_type = info.type;
+
+  if (isUniformSubdomain(sid))
+  {
+    if (jacobian)
+      *jacobian = getAffineJacobian(sid);
+    if (JxW)
+      *JxW = getUniformFaceJxW(sid, side, qp);
+    if (q_points)
+      *q_points = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(eid, 0)) +
+                  getUniformFaceQpOffset(sid, side, qp);
+    if (normal)
+      *normal = getUniformFaceNormal(sid, side);
+    return;
+  }
+
   auto num_nodes = kokkosMesh().getNumNodes(elem_type);
   auto num_side_nodes = kokkosMesh().getNumNodes(elem_type, side);
 

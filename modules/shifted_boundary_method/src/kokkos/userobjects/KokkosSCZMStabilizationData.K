@@ -831,7 +831,7 @@ KokkosSCZMStabilizationData::initializeRecovery()
               target(0) = 2.0 * (delta(0) * b(1) - delta(1) * b(0)) / area - 1.0;
               target(1) = 2.0 * (a(0) * delta(1) - a(1) * delta(0)) / area - 1.0;
             }
-            else if (assembly.hasSharedAffinePhysicalMap(info.subdomain))
+            else if (assembly.isUniformSubdomain(info.subdomain))
             {
               const auto & inverse = assembly.getAffineJacobian(info.subdomain);
               for (const auto d : make_range(dim))
