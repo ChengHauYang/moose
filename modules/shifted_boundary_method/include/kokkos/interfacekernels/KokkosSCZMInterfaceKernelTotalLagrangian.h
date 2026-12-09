@@ -128,13 +128,13 @@ public:
 protected:
   void prepareStabilization(bool need_tangents);
 
-  KOKKOS_FUNCTION Real recoveredStress(unsigned int row,
-                                       unsigned int column,
-                                       unsigned int qp,
-                                       bool on_element,
-                                       AssemblyDatum & elem_datum,
-                                       AssemblyDatum & volume_datum,
-                                       bool at_surrogate = false) const;
+  /// Row row of the recovered stress, reading each volume QP stress and weight once
+  KOKKOS_FUNCTION Moose::Kokkos::Real3 recoveredStressRow(unsigned int row,
+                                                          unsigned int qp,
+                                                          bool on_element,
+                                                          AssemblyDatum & elem_datum,
+                                                          AssemblyDatum & volume_datum,
+                                                          bool at_surrogate = false) const;
 
   /// Jacobian of this component's residual with respect to displacement component component_j
   KOKKOS_FUNCTION Real computeJacobianComponent(Moose::DGJacobianType type,
@@ -363,27 +363,32 @@ KokkosSCZMInterfaceKernelTotalLagrangian::computeQpResidualWithVolume(
   const auto normal_tangent = normalTangent(elem_datum, qp);
   const bool on_element = type == Moose::Element;
   auto & volume_datum = on_element ? elem_volume_datum : neighbor_volume_datum;
+  const auto recovered =
+      recoveredStressRow(_component, qp, on_element, elem_datum, volume_datum, true);
   Real directional = 0.0;
   for (unsigned int J = 0; J < _ndisp; ++J)
-    directional += recoveredStress(_component, J, qp, on_element, elem_datum, volume_datum, true) *
-                   normal_tangent(J);
+    directional += recovered(J) * normal_tangent(J);
   return type == Moose::Element ? residual - test * directional : residual + test * directional;
 }
 
-KOKKOS_FUNCTION inline Real
-KokkosSCZMInterfaceKernelTotalLagrangian::recoveredStress(const unsigned int row,
-                                                          const unsigned int column,
-                                                          const unsigned int qp,
-                                                          const bool on_element,
-                                                          AssemblyDatum & elem_datum,
-                                                          AssemblyDatum & volume_datum,
-                                                          const bool at_surrogate) const
+KOKKOS_FUNCTION inline Moose::Kokkos::Real3
+KokkosSCZMInterfaceKernelTotalLagrangian::recoveredStressRow(const unsigned int row,
+                                                             const unsigned int qp,
+                                                             const bool on_element,
+                                                             AssemblyDatum & elem_datum,
+                                                             AssemblyDatum & volume_datum,
+                                                             const bool at_surrogate) const
 {
   const auto face_qp_index = _face_qp_offsets(elem_datum.side(), elem_datum.elemID()) + qp;
-  Real recovered = 0.0;
+  Moose::Kokkos::Real3 recovered{0};
   for (unsigned int volume_qp = 0; volume_qp < volume_datum.n_qps(); ++volume_qp)
-    recovered += _recovery_accessor.weight(face_qp_index, on_element, at_surrogate, volume_qp) *
-                 _volume_stress(volume_datum, volume_qp)(row, column);
+  {
+    const Real weight =
+        _recovery_accessor.weight(face_qp_index, on_element, at_surrogate, volume_qp);
+    const auto stress = _volume_stress(volume_datum, volume_qp);
+    for (unsigned int J = 0; J < _ndisp; ++J)
+      recovered(J) += weight * stress(row, J);
+  }
   return recovered;
 }
 
