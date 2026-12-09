@@ -33,7 +33,6 @@ public:
                                            unsigned int neighbor_qp) const
   {
     const auto index = face.qp_map_offset + qp;
-    const auto distance = _surrogate_distance_vectors[index];
 
     // The host uses the true normal for the rotation when shifted and the FE face normal
     // (_normals[_qp]) when no_shifted is set, see SCZMComputeDisplacementJumpBase::
@@ -55,7 +54,7 @@ public:
       for (unsigned int i = 0; i < _ndisp; ++i)
         jump_global(i) += (_displacement_gradients(neighbor_datum, neighbor_qp, i) -
                            _displacement_gradients(elem_datum, qp, i))
-                              .dot_product(distance);
+                              .dot_product(_surrogate_distance_vectors[index]);
 
     for (unsigned int i = 0; i < _ndisp; ++i)
     {
@@ -154,7 +153,7 @@ private:
 
   const unsigned int _ndisp;
   const bool _shifted;
-  const BoundaryShortestDistanceToSurface & _sbm_distance_uo;
+  const BoundaryShortestDistanceToSurface * _sbm_distance_uo;
   const Moose::Kokkos::VariableValue _displacements;
   const Moose::Kokkos::VariableGradient _displacement_gradients;
   Moose::Kokkos::Array<Moose::Kokkos::Real3> _surrogate_distance_vectors;

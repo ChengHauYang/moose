@@ -1,0 +1,8 @@
+[Tests]
+  [material_point]
+    type = GoogleTest
+    unit_test = SCZMPlaneStrainElasticity.ConsistentProjectedTangent
+    design = 'SCZMPhysicalElasticity.md'
+    requirement = 'The physical bulk tangent shall differentiate the virtual work at finite strain and recover the small-strain tangent at identity for both volumetric projection choices.'
+  []
+[]

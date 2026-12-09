@@ -1,0 +1,54 @@
+[Tests]
+  design = 'SCZMPhysicalIntegrationMeshGenerator.md SCZMPhysicalElasticity.md KokkosSCZMPhysicalElasticity.md'
+  mesh_mode = REPLICATED
+  [cpu_reaction]
+    type = CSVDiff
+    cli_args = 'strain=FINITE finite=true project=true rx=.16 ry=.06 Outputs/file_base=cpu_reaction'
+    input = elastic.i
+    compute_devices = cpu
+    csvdiff = 'cpu_reaction.csv'
+    # The independent Cartesian assembly uses the same physical quadrature.
+    rel_err = 1e-9
+    requirement = 'The CPU implementation shall reproduce the independently integrated three-grain support reaction and displacement integrals.'
+  []
+  [cpu_tangent]
+    type = PetscJacobianTester
+    cli_args = 'strain=FINITE finite=true project=true rx=.16 ry=.06 Outputs/file_base=cpu_tangent'
+    input = elastic.i
+    compute_devices = cpu
+    run_sim = true
+    requirement = 'The CPU projected finite-strain Jacobian shall agree with a finite difference of the physical residual at loaded iterates.'
+  []
+  [kokkos_reaction]
+    type = CSVDiff
+    cli_args = 'strain=FINITE finite=true project=true rx=.16 ry=.06 Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=kokkos_reaction'
+    input = elastic.i
+    compute_devices = "cpu cuda"
+    capabilities = kokkos
+    csvdiff = 'kokkos_reaction.csv'
+    # The independent Cartesian assembly uses the same physical quadrature.
+    rel_err = 1e-9
+    requirement = 'The KOKKOS implementation shall reproduce the independently integrated three-grain support reaction and displacement integrals.'
+  []
+  [kokkos_tangent]
+    type = PetscJacobianTester
+    cli_args = 'strain=FINITE finite=true project=true rx=.16 ry=.06 Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=kokkos_tangent'
+    input = elastic.i
+    compute_devices = "cpu cuda"
+    capabilities = kokkos
+    run_sim = true
+    requirement = 'The KOKKOS projected finite-strain Jacobian shall agree with a finite difference of the physical residual at loaded iterates.'
+  []
+  [aggregate]
+    type = RunCommand
+    command = 'python3 check_aggregation.py'
+    required_python_packages = numpy
+    requirement = 'The grainwise extension shall reproduce Cartesian multilinear polynomials and have a single trace on faces inside a grain.'
+  []
+  [hex8]
+    type = RunCommand
+    command = 'python3 check_hex8.py --nu .4995'
+    required_python_packages = numpy
+    requirement = 'Three-dimensional elastic virtual work and its directional derivative shall agree under fitted tetrahedral and direct physical integration, with and without volumetric projection.'
+  []
+[]

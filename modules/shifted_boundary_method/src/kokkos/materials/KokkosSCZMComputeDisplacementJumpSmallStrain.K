@@ -19,8 +19,8 @@ KokkosSCZMComputeDisplacementJumpSmallStrain::validParams()
 {
   auto params = InterfaceMaterial::validParams();
   params.addRequiredCoupledVar("displacements", "Displacement variables for the problem.");
-  params.addRequiredParam<UserObjectName>(
-      "sbm_distance_uo", "UserObject providing the surrogate-interface mapping data.");
+  params.addParam<UserObjectName>("sbm_distance_uo",
+                                  "UserObject providing the surrogate-interface mapping data.");
   params.addParam<std::string>("base_name", "Material property base name.");
   params.addParam<bool>(
       "no_shifted",
@@ -37,7 +37,9 @@ KokkosSCZMComputeDisplacementJumpSmallStrain::KokkosSCZMComputeDisplacementJumpS
   : InterfaceMaterial(parameters),
     _ndisp(coupledComponents("displacements")),
     _shifted(!getParam<bool>("no_shifted")),
-    _sbm_distance_uo(getUserObject<BoundaryShortestDistanceToSurface>("sbm_distance_uo")),
+    _sbm_distance_uo(_shifted && isParamValid("sbm_distance_uo")
+                         ? &getUserObject<BoundaryShortestDistanceToSurface>("sbm_distance_uo")
+                         : nullptr),
     _displacements(kokkosCoupledValues("displacements")),
     _displacement_gradients(kokkosCoupledGradients("displacements"))
 {
@@ -45,6 +47,9 @@ KokkosSCZMComputeDisplacementJumpSmallStrain::KokkosSCZMComputeDisplacementJumpS
     paramError("displacements", "Number of displacements must match problem dimension.");
   if (_ndisp < 1 || _ndisp > 3)
     paramError("displacements", "One, two, or three displacement variables are required.");
+
+  if (_shifted && !_sbm_distance_uo)
+    paramError("sbm_distance_uo", "Shifted evaluation requires an interface mapping.");
 
   const auto prefix = isParamValid("base_name") && !getParam<std::string>("base_name").empty()
                           ? getParam<std::string>("base_name") + "_"
@@ -56,8 +61,9 @@ KokkosSCZMComputeDisplacementJumpSmallStrain::KokkosSCZMComputeDisplacementJumpS
   _czm_total_rotation =
       declareKokkosPropertyByName<Real, 2>(prefix + "czm_total_rotation", {_ndisp, _ndisp});
 
-  _fe_problem.addKokkosMeshInitializationHook(std::bind(
-      &KokkosSCZMComputeDisplacementJumpSmallStrain::initializeSurrogateInterfaceMapping, this));
+  if (_shifted)
+    _fe_problem.addKokkosMeshInitializationHook(std::bind(
+        &KokkosSCZMComputeDisplacementJumpSmallStrain::initializeSurrogateInterfaceMapping, this));
 }
 
 KokkosSCZMComputeDisplacementJumpSmallStrain::KokkosSCZMComputeDisplacementJumpSmallStrain(
@@ -79,7 +85,7 @@ KokkosSCZMComputeDisplacementJumpSmallStrain::KokkosSCZMComputeDisplacementJumpS
 void
 KokkosSCZMComputeDisplacementJumpSmallStrain::computeProperties()
 {
-  if (!_sbm_distance_uo.kokkosSurrogateInterfaceMappingReady(boundaryIDs()))
+  if (_shifted && !_sbm_distance_uo->kokkosSurrogateInterfaceMappingReady(boundaryIDs()))
     mooseError("Surrogate-interface mapping for '",
                name(),
                "' is unavailable. Ensure its 'sbm_distance_uo' executes before material "
@@ -90,7 +96,7 @@ KokkosSCZMComputeDisplacementJumpSmallStrain::computeProperties()
 void
 KokkosSCZMComputeDisplacementJumpSmallStrain::initializeSurrogateInterfaceMapping()
 {
-  const auto & mapping = _sbm_distance_uo.registerKokkosSurrogateInterfaceMapping(
+  const auto & mapping = _sbm_distance_uo->registerKokkosSurrogateInterfaceMapping(
       boundaryIDs(), kokkosInterfaceFaces());
   _surrogate_distance_vectors = mapping.surrogate_distance_vectors;
   _rotations = mapping.rotations;

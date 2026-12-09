@@ -62,6 +62,22 @@ Assembly::init()
 
   // Initialize quadrature and shape data
 
+  // A NODEELEM used by a libMesh extraction row stores coefficients only. The
+  // device still needs its nodal DOFs, but no physical FE map exists for integration.
+  const auto & types = kokkosMesh().getElementTypeMap();
+  if (_dimension &&
+      std::any_of(types.begin(),
+                  types.end(),
+                  [](const auto & entry) { return entry.first.first == libMesh::NODEELEM; }))
+  {
+    std::set<const Elem *> controls;
+    for (const auto & [node, row] : _mesh.getMesh().get_constraint_rows())
+      for (const auto & [location, weight] : row)
+        controls.insert(location.first);
+    for (const auto elem : _mesh.getMesh().active_local_element_ptr_range())
+      if (elem->type() == libMesh::NODEELEM && !controls.count(elem))
+        mooseError("Kokkos mixed-dimensional point integration requires a physical point kernel.");
+  }
   initQuadrature();
   initShape();
   cachePhysicalMap();
@@ -113,6 +129,9 @@ Assembly::initQuadrature()
 
       _q_points_face(sid, elem_type_id).create(elem->n_sides());
       _weights_face(sid, elem_type_id).create(elem->n_sides());
+
+      if (elem_type == libMesh::NODEELEM && _dimension)
+        continue;
 
       // Cache volume quadrature of each reference element
 
@@ -430,6 +449,11 @@ Assembly::initShape()
       {
         const auto [elem_type, p_level] = elem_type_and_p_level;
         auto elem = buildReferenceElem(elem_type, p_level);
+        if (elem_type == libMesh::NODEELEM && _dimension)
+        {
+          _n_dofs(elem_type_id, fe_type_id) = FEInterface::n_dofs(fe_type, elem.get());
+          continue;
+        }
 
         if (is_vector_fe)
         {
@@ -521,6 +545,8 @@ Assembly::initShape()
     for (auto & [elem_type_and_p_level, elem_type_id] : kokkosMesh().getElementTypeMap())
     {
       const auto [elem_type, p_level] = elem_type_and_p_level;
+      if (elem_type == libMesh::NODEELEM && _dimension)
+        continue;
       const auto & reference_elem = libMesh::ReferenceElem::get(elem_type);
       auto fe_type = FEType(reference_elem.default_order(), LAGRANGE);
       auto shape_deriv_ptr = libMesh::FEInterface::shape_deriv_function(fe_type, &reference_elem);
@@ -676,6 +702,8 @@ KOKKOS_FUNCTION void
 Assembly::operator()(const ThreadID tid) const
 {
   auto info = kokkosMesh().getElementInfo(tid);
+  if (!getNumQps(info))
+    return;
   auto offset = getQpOffset(info);
 
   auto jacobian = &_jacobian[info.subdomain][offset];
