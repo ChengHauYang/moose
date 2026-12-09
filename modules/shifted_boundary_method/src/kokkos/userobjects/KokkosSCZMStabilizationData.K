@@ -710,10 +710,13 @@ KokkosSCZMStabilizationData::initializeRecovery()
           const auto area = a(0) * b(1) - a(1) * b(0);
           const auto closure = elem.point(2) - elem.point(1) - b;
           // Scale roundoff in the affine-map check by the smallest altitude so that an
-          // apparent parallelogram does not pass solely because one edge is long.
+          // apparent parallelogram does not pass solely because one edge is long. The closure
+          // carries coordinate roundoff eps * |x|, so it is compared with the libMesh affine
+          // tolerance (TOLERANCE^2, as in Elem::has_affine_map()) rather than with rule_tol,
+          // which would reject affine elements once |x| / h exceeds about 64.
           use_moments &= a(2) == 0.0 && b(2) == 0.0 && closure(2) == 0.0 &&
                          area > rule_tol * scale * scale &&
-                         closure.norm() * scale <= rule_tol * area;
+                         closure.norm() * scale <= libMesh::TOLERANCE * libMesh::TOLERANCE * area;
         }
       }
     }

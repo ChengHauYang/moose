@@ -2386,6 +2386,21 @@
       capabilities = kokkos
       compute_devices = cpu
     []
+    [fine_affine_quad4_selection]
+      type = RunApp
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      # 160 x 80 elements put |x| / h near 165, where coordinate roundoff exceeds a few ulp of the
+      # element size. Only the stress recovery selection is checked, so the solve stops at the
+      # initial residual. At this resolution the surrogate interface lies several elements from
+      # the true interface, which the distance object reports as a warning.
+      cli_args = 'Mesh/distort/x_function=x+0.06*y Mesh/distort/y_function=y '
+                 'Mesh/gen/nx=160 Mesh/gen/ny=80 Executioner/nl_abs_tol=1e30'
+      allow_warnings = true
+      expect_out = 'Using factorized element-linear stress recovery.'
+      detail = 'when selecting moments on a finely resolved sheared affine QUAD4 mesh,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
     [distorted_quad4_selection]
       type = RunApp
       input = sczm_tl_fbar_2d_recovery_kokkos.i
