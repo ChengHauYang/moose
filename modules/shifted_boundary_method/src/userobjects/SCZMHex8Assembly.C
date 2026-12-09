@@ -57,6 +57,15 @@ SCZMHex8Assembly::validParams()
   p.addParam<bool>("use_kokkos",
                    false,
                    "Evaluate quadrature and tangents in the Kokkos default execution space.");
+  p.addParam<FileName>("crystal_model",
+                       "NEML2 multiplicative crystal model deck or compiled artifact.");
+  p.addParam<bool>("crystal_eager", true, "Use the eager NEML2 runtime for the crystal deck.");
+  p.addParam<std::string>(
+      "crystal_device", "cpu", "Torch device for the crystal constitutive batch.");
+  p.addParam<std::vector<RealVectorValue>>("grain_orientations",
+                                           {},
+                                           "Modified Rodrigues orientations ordered by grain ID "
+                                           "starting at one. The default is identity.");
   auto & flag = p.set<ExecFlagEnum>("execute_on", true);
   flag.addAvailableFlags(EXEC_PRE_KERNELS);
   flag = EXEC_PRE_KERNELS;
@@ -67,7 +76,11 @@ SCZMHex8Assembly::SCZMHex8Assembly(const InputParameters & p)
   : GeneralUserObject(p),
     TaggingInterface(this),
     _system(_fe_problem.getNonlinearSystemBase(0)),
-    _geometry(readGeometry(getParam<FileName>("geometry")))
+    _geometry(readGeometry(getParam<FileName>("geometry"))),
+    _history(declareRestartableData<std::vector<Real>>("accepted_crystal_state")),
+    _older_history(declareRestartableData<std::vector<Real>>("previous_crystal_state")),
+    _history_time(declareRestartableData<Real>("accepted_crystal_time", _fe_problem.timeOld())),
+    _older_time(declareRestartableData<Real>("previous_crystal_time", _fe_problem.timeOld()))
 {
   const auto & vars = getParam<std::vector<NonlinearVariableName>>("displacements");
   if (vars.size() != 3)
@@ -181,6 +194,7 @@ SCZMHex8Assembly::initialSetup()
     point.first_matrix = _batch.entries;
     point.width = p.masters.size();
     point.cohesive = p.neighbor;
+    point.grain = p.grain;
     std::copy(p.normal.begin(), p.normal.end(), point.normal);
     for (auto m : p.masters)
     {
@@ -198,6 +212,8 @@ SCZMHex8Assembly::initialSetup()
     {
       point.first_shape = _batch.basis.size();
       point.weight = p.points[q].weight;
+      if (!point.cohesive)
+        point.material_point = _batch.bulk_points++;
       _batch.points.push_back(point);
       for (auto m : index_range(p.masters))
       {
@@ -209,6 +225,36 @@ SCZMHex8Assembly::initialSetup()
     }
     _batch.rows += ids.size();
     _batch.entries += ids.size() * ids.size();
+  }
+  if (isParamValid("crystal_model"))
+  {
+    if (!_law.finite || !_fe_problem.isTransient())
+      paramError("crystal_model",
+                 "Use finite strain and a transient executioner for crystal history.");
+    const auto & angles = getParam<std::vector<RealVectorValue>>("grain_orientations");
+    std::vector<Real> orientation;
+    for (const auto & point : _batch.points)
+      if (!point.cohesive)
+      {
+        if (!angles.empty() && point.grain > angles.size())
+          paramError("grain_orientations", "Missing a grain orientation.");
+        for (auto d : make_range(3u))
+          orientation.push_back(angles.empty() ? 0. : angles[point.grain - 1](d));
+      }
+    _crystal = SCZM::makeHexCrystalPlasticity(getParam<FileName>("crystal_model"),
+                                              getParam<bool>("crystal_eager"),
+                                              getParam<std::string>("crystal_device"),
+                                              orientation);
+    if (_history.empty())
+    {
+      _history.resize(10 * _batch.bulk_points);
+      for (auto q : make_range(_batch.bulk_points))
+        for (auto d : make_range(3u))
+          _history[10 * q + 4 * d] = 1;
+      _older_history = _history;
+    }
+    if (_history.size() != 10 * _batch.bulk_points || _older_history.size() != _history.size())
+      mooseError("Physical crystal history requires the same reference partition on restart.");
   }
   if (getParam<bool>("use_kokkos"))
   {
@@ -251,6 +297,8 @@ SCZMHex8Assembly::evaluateHost(const std::vector<Real> & u,
       }
     if (!s.initialize())
       return false;
+    if (_crystal && !pt.cohesive)
+      s.setResponse(&_response[pt.material_point], k);
     if (s.cohesive && s.finite && _law.kn != _law.kt)
     {
       RankTwoTensor F, R;
@@ -292,7 +340,17 @@ SCZMHex8Assembly::execute()
   const bool r = both || !_jacobian, k = both || _jacobian;
   std::vector<Real> u, residual(r ? _batch.rows : 0), matrix(k ? _batch.entries : 0);
   _system.currentSolution()->localize(u, _indices);
-  bool valid = _device ? _device->evaluate(u, _law, r, k, residual, matrix)
+  if (_crystal)
+    _crystal->evaluate(constitutiveInput(u),
+                       _history,
+                       _older_history,
+                       _t,
+                       _history_time,
+                       _older_time,
+                       k,
+                       &_response,
+                       nullptr);
+  bool valid = _device ? _device->evaluate(u, _law, _response, r, k, residual, matrix)
                        : evaluateHost(u, r, k, residual, matrix);
   comm().min(valid);
   if (!valid)
@@ -326,4 +384,66 @@ SCZMHex8Assembly::execute()
     _fe_problem.addCachedResidual(0);
   if (k)
     _fe_problem.addCachedJacobian(0);
+}
+
+std::vector<Real>
+SCZMHex8Assembly::constitutiveInput(const std::vector<Real> & u)
+{
+  std::vector<Real> phi(9 * _batch.bulk_points);
+  bool valid = true;
+  for (const auto & pt : _batch.points)
+    if (!pt.cohesive)
+    {
+      SCZM::HexPointState state{};
+      state.finite = true;
+      for (auto a : make_range(pt.width))
+      {
+        const auto & b = _batch.basis[pt.first_shape + a];
+        for (auto i : make_range(3u))
+        {
+          const Real v = u[3 * _batch.master[pt.first_master + a] + i];
+          for (auto d : make_range(3u))
+          {
+            state.f[i][d] += v * b.g[d];
+            state.m[i][d] += v * b.mean[d];
+          }
+        }
+      }
+      if (!state.initialize())
+      {
+        valid = false;
+        break;
+      }
+      for (auto i : make_range(3u))
+        for (auto d : make_range(3u))
+          phi[9 * pt.material_point + 3 * i + d] = state.alpha * state.f[i][d];
+    }
+  comm().min(valid);
+  if (!valid)
+    mooseException("Invalid physical deformation in the crystal batch.");
+  return phi;
+}
+
+void
+SCZMHex8Assembly::timestepSetup()
+{
+  // solutionOld is the last accepted displacement. Advance once per accepted time,
+  // so retries and all Newton evaluations use identical committed constitutive history.
+  if (!_crystal || _history_time >= _t_old)
+    return;
+  std::vector<Real> u, next;
+  _system.solutionOld().localize(u, _indices);
+  _crystal->evaluate(constitutiveInput(u),
+                     _history,
+                     _older_history,
+                     _t_old,
+                     _history_time,
+                     _older_time,
+                     false,
+                     nullptr,
+                     &next);
+  _older_history.swap(_history);
+  _history.swap(next);
+  _older_time = _history_time;
+  _history_time = _t_old;
 }

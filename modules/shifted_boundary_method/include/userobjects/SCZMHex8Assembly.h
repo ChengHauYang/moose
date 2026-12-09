@@ -12,6 +12,7 @@
 #include "TaggingInterface.h"
 #include "SCZMHex8Quadrature.h"
 #include "SCZMHex8Batch.h"
+#include "SCZMHex8CrystalPlasticity.h"
 
 /// Physical bulk and cohesive integration on independent grainwise Cartesian HEX8 master DOFs.
 class SCZMHex8Assembly : public GeneralUserObject, protected TaggingInterface
@@ -20,6 +21,7 @@ public:
   static InputParameters validParams();
   SCZMHex8Assembly(const InputParameters &);
   void initialSetup() override;
+  void timestepSetup() override;
   void initialize() override {}
   void execute() override;
   void finalize() override {}
@@ -28,6 +30,7 @@ public:
 
 private:
   void locateMasters();
+  std::vector<Real> constitutiveInput(const std::vector<Real> & u);
   void augment(libMesh::SparsityPattern::Graph &,
                std::vector<dof_id_type> &,
                std::vector<dof_id_type> &);
@@ -42,5 +45,11 @@ private:
   std::array<unsigned, 3> _variable;
   SCZM::HexBatch _batch;
   std::unique_ptr<SCZM::HexDeviceBatch> _device;
+  std::unique_ptr<SCZM::HexCrystalPlasticity> _crystal;
+  std::vector<SCZM::HexConstitutiveResponse> _response;
+  std::vector<Real> & _history;
+  std::vector<Real> & _older_history;
+  Real & _history_time;
+  Real & _older_time;
   bool _jacobian = false;
 };

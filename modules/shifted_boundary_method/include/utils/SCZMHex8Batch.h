@@ -23,7 +23,8 @@ struct HexMaterial
 struct HexWorkPoint
 {
   std::size_t first_shape, first_master, first_row, first_matrix;
-  unsigned width;
+  unsigned width, grain;
+  std::size_t material_point;
   bool cohesive;
   Real weight, normal[3];
 };
@@ -34,7 +35,7 @@ struct HexBatch
   std::vector<HexWorkPoint> points;
   std::vector<HexBasis> basis;
   std::vector<unsigned> master;
-  std::size_t rows = 0, entries = 0;
+  std::size_t rows = 0, entries = 0, bulk_points = 0;
 };
 
 class HexDeviceBatch
@@ -43,6 +44,7 @@ public:
   virtual ~HexDeviceBatch() = default;
   virtual bool evaluate(const std::vector<Real> & u,
                         HexMaterial material,
+                        const std::vector<HexConstitutiveResponse> & cp,
                         bool residual,
                         bool tangent,
                         std::vector<Real> & r,

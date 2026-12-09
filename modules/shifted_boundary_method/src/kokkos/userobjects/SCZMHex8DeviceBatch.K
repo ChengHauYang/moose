@@ -39,6 +39,7 @@ public:
   }
   bool evaluate(const std::vector<Real> &,
                 HexMaterial,
+                const std::vector<HexConstitutiveResponse> &,
                 bool,
                 bool,
                 std::vector<Real> &,
@@ -54,6 +55,7 @@ private:
 bool
 DeviceBatch::evaluate(const std::vector<Real> & u,
                       HexMaterial law,
+                      const std::vector<HexConstitutiveResponse> & cp,
                       bool r,
                       bool k,
                       std::vector<Real> & out_r,
@@ -72,6 +74,8 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
   auto U = values;
   auto R = residual;
   auto K = matrix;
+  auto response = upload("physical_hex8_cp", cp);
+  const bool plastic = !cp.empty();
   unsigned invalid = 0;
   Kokkos::parallel_reduce(
       "physical_hex8_virtual_work",
@@ -104,6 +108,8 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
           ++bad;
           return;
         }
+        if (plastic && !s.cohesive)
+          s.setResponse(&response(pt.material_point), k);
         if (s.cohesive && s.finite && law.kn != law.kt)
         {
           Moose::Kokkos::Real33 F, rot, stretch, inverse;

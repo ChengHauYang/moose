@@ -54,22 +54,22 @@ device = false
     value = 0
   []
   [rx]
-    type = DirichletBC
+    type = FunctionDirichletBC
     variable = ux
     boundary = 12
-    value = .08
+    function = .08
   []
   [ry]
-    type = DirichletBC
+    type = FunctionDirichletBC
     variable = uy
     boundary = 12
-    value = .03
+    function = .03
   []
   [rz]
-    type = DirichletBC
+    type = FunctionDirichletBC
     variable = uz
     boundary = 12
-    value = -.02
+    function = -.02
   []
 []
 [Executioner]

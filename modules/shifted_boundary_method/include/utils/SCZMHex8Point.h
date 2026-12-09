@@ -33,11 +33,19 @@ dot3(const Real * a, const Real * b)
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+/// P and dP/dPhi at fixed accepted history, where Phi is the constitutive input.
+struct HexConstitutiveResponse
+{
+  Real p[3][3], a[3][3][3][3];
+};
+
 struct HexPointState
 {
   Real f[3][3], m[3][3], invt[3][3], minvt[3][3], gap[3], n[3];
   Real mu, lambda, normal_stiffness, tangent_stiffness;
   bool finite, cohesive;
+  const HexConstitutiveResponse * cp;
+  Real alpha, pf, af[3][3], fa[3][3], faf;
   Real jm, jf, alpha2mu, f2, pressure, area, area_gradient[3][3];
   // Rotated reference normal and its derivative with respect to the raw midplane F.
   Real axis[3], daxis[3][3][3];
@@ -92,12 +100,32 @@ struct HexPointState
     jm = inverseTranspose(m, minvt);
     if (!(jm > 0))
       return false;
-    const Real alpha = std::cbrt(jm / jf);
+    alpha = std::cbrt(jm / jf);
     alpha2mu = mu * alpha * alpha;
     f2 = dot3(f[0], f[0]) + dot3(f[1], f[1]) + dot3(f[2], f[2]);
     pressure = lambda * std::log(jm) - mu;
     return true;
   }
+  /// Contractions with the raw F are shared by all basis variations of Phi=alpha F.
+  SCZM_HEX_FN void setResponse(const HexConstitutiveResponse * response, bool jacobian)
+  {
+    cp = response;
+    for (unsigned i = 0; i < 3; ++i)
+      for (unsigned d = 0; d < 3; ++d)
+      {
+        pf += cp->p[i][d] * f[i][d];
+        if (jacobian)
+          for (unsigned j = 0; j < 3; ++j)
+            for (unsigned e = 0; e < 3; ++e)
+            {
+              const auto a = cp->a[i][d][j][e];
+              af[i][d] += a * f[j][e];
+              fa[j][e] += f[i][d] * a;
+              faf += f[i][d] * a * f[j][e];
+            }
+      }
+  }
+
   SCZM_HEX_FN Real traction(unsigned i) const
   {
     return tangent_stiffness * gap[i] +
@@ -116,6 +144,8 @@ struct HexPointState
              (lambda + 2 * mu / 3) * (m[0][0] + m[1][1] + m[2][2]) * w.mean[i];
     }
     const auto mw = dot3(minvt[i], w.mean);
+    if (cp)
+      return alpha * (dot3(cp->p[i], w.g) + pf * (mw - dot3(invt[i], w.g)) / 3);
     return alpha2mu * (dot3(f[i], w.g) + f2 * (mw - dot3(invt[i], w.g)) / 3) + pressure * mw;
   }
 
@@ -140,6 +170,16 @@ struct HexPointState
     const Real lw = (mw - dot3(invt[i], w.g)) / 3, lv = (mv - dot3(invt[j], v.g)) / 3;
     const Real d2m = -dot3(minvt[j], w.mean) * dot3(minvt[i], v.mean);
     const Real d2f = -dot3(invt[j], w.g) * dot3(invt[i], v.g);
+    if (cp)
+    {
+      Real local = 0;
+      for (unsigned d = 0; d < 3; ++d)
+        local += w.g[d] * dot3(cp->a[i][d][j], v.g);
+      return alpha * alpha *
+                 (local + lw * dot3(fa[j], v.g) + lv * dot3(af[i], w.g) + lw * lv * faf) +
+             alpha * (lv * dot3(cp->p[i], w.g) + lw * dot3(cp->p[j], v.g) +
+                      (lw * lv + (d2m - d2f) / 3) * pf);
+    }
     return alpha2mu * (mixed + 2 * lv * dot3(f[i], w.g) + 2 * lw * dot3(f[j], v.g) +
                        f2 * (2 * lv * lw + (d2m - d2f) / 3)) +
            lambda * mw * mv + pressure * d2m;

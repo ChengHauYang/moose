@@ -92,7 +92,7 @@ def residual(u, patches, finite, project):
     return result
 
 
-def read_solution(path, n, masters):
+def read_solution(path, n, masters, step=-1):
     # Exodus classic and Exodus/HDF5 store identical connectivity and nodal variable arrays.
     with path.open("rb") as f:
         hdf = f.read(4) == b"\x89HDF"
@@ -116,7 +116,7 @@ def read_solution(path, n, masters):
         ]
         return np.stack(
             [
-                db[f"vals_nod_var{names.index(v) + 1}"][-1][perm]
+                db[f"vals_nod_var{names.index(v) + 1}"][step][perm]
                 for v in ("ux", "uy", "uz")
             ],
             axis=1,
