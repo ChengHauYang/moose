@@ -2409,6 +2409,49 @@
       capabilities = kokkos
       compute_devices = cpu
     []
+    [mixed_quad4_selection]
+      type = RunApp
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      cli_args = 'Mesh/distort/x_function=x+0.06*x*x*y-0.09*x*y+0.03*y Mesh/distort/y_function=y'
+      expect_out = 'Using mixed element-linear stress recovery.'
+      detail = 'when affine and distorted QUAD4 elements coexist across the interface,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [mixed_quad4_jacobian]
+      type = PetscJacobianTester
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      # The distortion polynomial vanishes at x=0.5 and x=1: only the right adjacent
+      # elements are distorted. Avoid shell-sensitive parentheses in cli_args.
+      cli_args = 'Mesh/distort/x_function=x+0.06*x*x*y-0.09*x*y+0.03*y Mesh/distort/y_function=y'
+      difference_tol = 1e-4
+      detail = 'when factorized and explicit recovery coexist on opposite sides of the same face,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [mixed_quad4_reverse_jacobian]
+      type = PetscJacobianTester
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      # The polynomial now vanishes at x=1 and x=1.5: the right adjacent elements
+      # are affine and the left adjacent elements are distorted.
+      cli_args = 'Mesh/distort/x_function=x+0.06*x*x*y-0.15*x*y+0.09*y Mesh/distort/y_function=y'
+      difference_tol = 1e-4
+      detail = 'when the two recovery modes are exchanged across the interface,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
+    [mixed_quad4_parallel_jacobian]
+      type = PetscJacobianTester
+      input = sczm_tl_fbar_2d_recovery_kokkos.i
+      cli_args = 'Mesh/distort/x_function=x+0.06*x*x*y-0.09*x*y+0.03*y Mesh/distort/y_function=y'
+      difference_tol = 1e-4
+      min_parallel = 2
+      max_parallel = 2
+      mesh_mode = distributed
+      detail = 'when mixed recovery accesses locally owned and ghost elements on two MPI ranks,'
+      capabilities = kokkos
+      compute_devices = cpu
+    []
     [incompatible_quadrature]
       type = RunApp
       input = sczm_tl_fbar_2d_recovery_kokkos.i

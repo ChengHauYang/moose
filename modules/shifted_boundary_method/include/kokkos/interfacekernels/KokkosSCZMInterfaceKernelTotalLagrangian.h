@@ -83,6 +83,7 @@ public:
     Moose::Kokkos::Real3 avg_grad_phi{0};
     unsigned int component = libMesh::invalid_uint;
     Real average_contraction = 0;
+    unsigned int recovery_rule = 0;
     Moose::Kokkos::SCZM::RecoveryAccessor::Moments moments{};
   };
 
@@ -128,7 +129,7 @@ public:
 protected:
   void prepareStabilization(bool need_tangents);
 
-  /// Row row of the recovered stress, reading each volume QP stress and weight once
+  /// Row of the recovered stress, reading each volume QP stress and weight once
   KOKKOS_FUNCTION Moose::Kokkos::Real3 recoveredStressRow(unsigned int row,
                                                           unsigned int qp,
                                                           bool on_element,
@@ -381,10 +382,11 @@ KokkosSCZMInterfaceKernelTotalLagrangian::recoveredStressRow(const unsigned int 
 {
   const auto face_qp_index = _face_qp_offsets(elem_datum.side(), elem_datum.elemID()) + qp;
   Moose::Kokkos::Real3 recovered{0};
+  const auto rule = _recovery_accessor.ruleForElement(volume_datum.elemID());
   for (unsigned int volume_qp = 0; volume_qp < volume_datum.n_qps(); ++volume_qp)
   {
     const Real weight =
-        _recovery_accessor.weight(face_qp_index, on_element, at_surrogate, volume_qp);
+        _recovery_accessor.weight(face_qp_index, on_element, at_surrogate, volume_qp, rule);
     const auto stress = _volume_stress(volume_datum, volume_qp);
     for (unsigned int J = 0; J < _ndisp; ++J)
       recovered(J) += weight * stress(row, J);
@@ -462,7 +464,9 @@ KokkosSCZMInterfaceKernelTotalLagrangian::prepareJacobianColumn(
       data.average_contraction += F_avg_invT(component_j, L) * data.avg_grad_phi(L);
   }
 
-  if (_element_linear_recovery && _recovery_accessor.usesMoments())
+  if (_element_linear_recovery)
+    data.recovery_rule = _recovery_accessor.ruleForElement(volume_column_datum.elemID());
+  if (data.recovery_rule)
     for (unsigned int volume_qp = 0; volume_qp < _recovery_accessor.numQps(); ++volume_qp)
     {
       const auto grad_phi = trial_on_element
@@ -470,9 +474,10 @@ KokkosSCZMInterfaceKernelTotalLagrangian::prepareJacobianColumn(
                                 : _grad_phi_neighbor(volume_column_datum, j, volume_qp);
       const auto derivative = volumeStressDerivative(
           component_j, volume_qp, volume_column_datum, grad_phi, data.average_contraction);
+      const auto sample = _recovery_accessor.referencePoint(data.recovery_rule, volume_qp);
       for (unsigned int row = 0; row < _ndisp; ++row)
         for (unsigned int J = 0; J < _ndisp; ++J)
-          _recovery_accessor.accumulate(data.moments, volume_qp, row, J, derivative(row, J));
+          _recovery_accessor.accumulate(data.moments, sample, row, J, derivative(row, J));
     }
 
   return data;
@@ -496,7 +501,7 @@ KokkosSCZMInterfaceKernelTotalLagrangian::prepareJacobianQp(
 
   const bool trial_on_element = type == Moose::ElementElement || type == Moose::NeighborElement;
   const auto face_qp_index = _face_qp_offsets(elem_datum.side(), elem_datum.elemID()) + qp;
-  if (_recovery_accessor.usesMoments())
+  if (column_data.recovery_rule)
   {
     for (unsigned int row = 0; row < _ndisp; ++row)
       for (unsigned int J = 0; J < _ndisp; ++J)
@@ -514,9 +519,9 @@ KokkosSCZMInterfaceKernelTotalLagrangian::prepareJacobianQp(
     const auto grad_phi = trial_on_element ? _grad_phi(volume_column_datum, j, volume_qp)
                                            : _grad_phi_neighbor(volume_column_datum, j, volume_qp);
     const Real true_weight =
-        _recovery_accessor.weight(face_qp_index, trial_on_element, false, volume_qp);
+        _recovery_accessor.weight(face_qp_index, trial_on_element, false, volume_qp, 0);
     const Real surrogate_weight =
-        _recovery_accessor.weight(face_qp_index, trial_on_element, true, volume_qp);
+        _recovery_accessor.weight(face_qp_index, trial_on_element, true, volume_qp, 0);
     const auto derivative = volumeStressDerivative(column_data.component,
                                                    volume_qp,
                                                    volume_column_datum,

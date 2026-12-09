@@ -646,9 +646,11 @@ KokkosSCZMStabilizationData::initializeRecovery()
   // Per element, the sign pattern of each volume QP packed into dim bits per QP. Zero marks an
   // element without a usable rule; a valid rule has 2^dim distinct patterns, so it is never zero.
   std::unordered_map<dof_id_type, unsigned int> tensor_rules;
+  std::unordered_map<dof_id_type, unsigned int> moment_rules;
   unsigned int min_rule = std::numeric_limits<unsigned int>::max();
   unsigned int max_rule = 0;
-  bool use_moments = dim == _ndisp && (dim == 2 || dim == 3);
+  const bool eligible_dimension = dim == _ndisp && (dim == 2 || dim == 3);
+  dof_id_type n_elements = 0;
 
   dof_id_type n_qps = 0;
   dof_id_type n_weights = 0;
@@ -662,11 +664,13 @@ KokkosSCZMStabilizationData::initializeRecovery()
       const auto other = side == 0 ? face.neighbor : face.elem;
       const auto id = side == 0 ? face.elem_id : face.neighbor_id;
       Datum volume(eid, libMesh::invalid_uint, other, assembly, kokkosSystems(), true);
-      n_weights += 2 * face.n_qps * volume.n_qps();
-
       const auto [it, inserted] = tensor_rules.try_emplace(id, 0);
       if (!inserted)
+      {
+        if (!libmesh_map_find(moment_rules, static_cast<dof_id_type>(eid)))
+          n_weights += 2 * face.n_qps * volume.n_qps();
         continue;
+      }
 
       const auto & elem = *mesh.elemPtr(id);
       const auto & info = assembly.kokkosMesh().getElementInfo(eid);
@@ -694,52 +698,71 @@ KokkosSCZMStabilizationData::initializeRecovery()
           it->second = order;
       }
 
-      if (!it->second)
-        use_moments = false;
-      else
+      bool use_moments = eligible_dimension && it->second;
+      if (use_moments && elem.type() == QUAD4)
       {
-        min_rule = std::min(min_rule, it->second);
-        max_rule = std::max(max_rule, it->second);
-        if (elem.type() == QUAD4)
-        {
-          // QUAD4 recovery is defined in physical x/y. Reference weights are equivalent only
-          // under an invertible affine map in that plane.
-          const auto a = elem.point(1) - elem.point(0);
-          const auto b = elem.point(3) - elem.point(0);
-          const auto scale = std::max(a.norm(), b.norm());
-          const auto area = a(0) * b(1) - a(1) * b(0);
-          const auto closure = elem.point(2) - elem.point(1) - b;
-          // Scale roundoff in the affine-map check by the smallest altitude so that an
-          // apparent parallelogram does not pass solely because one edge is long. The closure
-          // carries coordinate roundoff eps * |x|, so it is compared with the libMesh affine
-          // tolerance (TOLERANCE^2, as in Elem::has_affine_map()) rather than with rule_tol,
-          // which would reject affine elements once |x| / h exceeds about 64.
-          use_moments &= a(2) == 0.0 && b(2) == 0.0 && closure(2) == 0.0 &&
-                         area > rule_tol * scale * scale &&
-                         closure.norm() * scale <= libMesh::TOLERANCE * libMesh::TOLERANCE * area;
-        }
+        // QUAD4 recovery is defined in physical x/y. Reference weights are equivalent only
+        // under an invertible affine map in that plane.
+        const auto a = elem.point(1) - elem.point(0);
+        const auto b = elem.point(3) - elem.point(0);
+        const auto scale = std::max(a.norm(), b.norm());
+        const auto area = a(0) * b(1) - a(1) * b(0);
+        const auto closure = elem.point(2) - elem.point(1) - b;
+        // Scale roundoff in the affine-map check by the smallest altitude so that an
+        // apparent parallelogram does not pass solely because one edge is long. The closure
+        // carries coordinate roundoff eps * |x|, so it is compared with the libMesh affine
+        // tolerance (TOLERANCE^2, as in Elem::has_affine_map()) rather than with rule_tol,
+        // which would reject affine elements once |x| / h exceeds about 64.
+        use_moments = a(2) == 0.0 && b(2) == 0.0 && closure(2) == 0.0 &&
+                      area > rule_tol * scale * scale &&
+                      closure.norm() * scale <= libMesh::TOLERANCE * libMesh::TOLERANCE * area;
       }
+      const unsigned int moment_rule = use_moments ? it->second : 0;
+      moment_rules.emplace(eid, moment_rule);
+      n_elements = std::max(n_elements, static_cast<dof_id_type>(eid) + 1);
+      min_rule = std::min(min_rule, moment_rule);
+      max_rule = std::max(max_rule, moment_rule);
+      if (!moment_rule)
+        n_weights += 2 * face.n_qps * volume.n_qps();
     }
   }
 
-  // Every rank uses the same layout. Ranks without interface faces have neutral rule bounds.
-  mesh.comm().min(use_moments);
+  // MPI reductions select storage layout, not per-element eligibility. Empty ranks are neutral.
   mesh.comm().min(min_rule);
   mesh.comm().max(max_rule);
-  use_moments = use_moments && min_rule == max_rule;
+  const bool mixed_rules = max_rule && min_rule != max_rule;
   if (mesh.comm().rank() == 0)
-    mooseInfoRepeated(use_moments ? "Using factorized element-linear stress recovery."
-                                  : "Using explicit element-linear stress recovery.");
+  {
+    if (mixed_rules)
+      mooseInfoRepeated("Using mixed element-linear stress recovery.");
+    else if (max_rule)
+      mooseInfoRepeated("Using factorized element-linear stress recovery.");
+    else
+      mooseInfoRepeated("Using explicit element-linear stress recovery.");
+  }
 
-  if (use_moments)
+  if (max_rule)
   {
     recovery.dimension = dim;
+    recovery.gauss = gauss;
     recovery.targets.create(4 * n_qps);
-    for (const auto qp : make_range(tensor_qps))
-      for (const auto d : make_range(dim))
-        recovery.reference_points[qp](d) = (min_rule & (1u << (dim * qp + d))) ? gauss : -gauss;
+    if (mixed_rules)
+    {
+      // Contiguous local IDs also cover the ghost elements adjacent to interface faces.
+      recovery.element_rules.create(n_elements);
+      for (const auto & [eid, rule] : moment_rules)
+        recovery.element_rules[eid] = rule;
+    }
+    else
+    {
+      recovery.shared_rule = max_rule;
+      for (const auto qp : make_range(tensor_qps))
+        for (const auto d : make_range(dim))
+          recovery.reference_points[qp](d) =
+              (max_rule & (1u << (dim * qp + d))) ? gauss : -gauss;
+    }
   }
-  else
+  if (!max_rule || mixed_rules)
   {
     recovery.offsets.create(4 * n_qps);
     recovery.weights.create(n_weights);
@@ -781,6 +804,8 @@ KokkosSCZMStabilizationData::initializeRecovery()
           const auto * const elem = mesh.elemPtr(side == 0 ? face.elem_id : face.neighbor_id);
           const auto n_volume_qps = volume.n_qps();
           const auto target_slot = Recovery::targetIndex(map_index, side == 0, target_index != 0);
+          const auto moment_rule = recovery.ruleForElement(volume.elemID());
+          const bool use_moments = moment_rule != 0;
           if (!use_moments)
             recovery.offsets[target_slot] = next_weight;
 
@@ -828,8 +853,8 @@ KokkosSCZMStabilizationData::initializeRecovery()
               recovery.targets[target_slot] = t;
             for (const auto qp : make_range(n_volume_qps))
             {
-              const auto & xi = use_moments ? recovery.reference_points[qp]
-                                            : assembly.getReferenceQPoint(info, qp);
+              const auto xi = use_moments ? recovery.referencePoint(moment_rule, qp)
+                                          : assembly.getReferenceQPoint(info, qp);
               reproduction_points[qp] = Point(xi(0), xi(1), xi(2));
               weights(qp) = Recovery::analyticalWeight(t, xi, dim);
             }
@@ -971,14 +996,17 @@ KokkosSCZMStabilizationData::initializeRecovery()
     }
   }
 
+  mooseAssert(next_weight == n_weights, "Explicit recovery weight count does not match allocation");
   mesh.comm().max(maximum_amplification);
   if (mesh.comm().rank() == 0)
     mooseInfoRepeated(
         "Maximum element-linear stress recovery weight amplification sum(abs(w_q)) = ",
         maximum_amplification);
-  if (use_moments)
+  if (max_rule)
     recovery.targets.copyToDevice();
-  else
+  if (mixed_rules)
+    recovery.element_rules.copyToDevice();
+  if (!max_rule || mixed_rules)
   {
     recovery.offsets.copyToDevice();
     recovery.weights.copyToDevice();

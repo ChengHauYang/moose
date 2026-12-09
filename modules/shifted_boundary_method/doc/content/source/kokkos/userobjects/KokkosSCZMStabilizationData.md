@@ -92,17 +92,21 @@ an invalid traction.
 ## Element-linear stress recovery
 
 With `stress_recovery = element_linear`, recovery automatically uses reference-space
-moments when every adjacent element is an affine QUAD4 or a HEX8 and all of them
-use the same ordered volume rule with two Gauss points per direction. HEX8
-recovery is linear in reference coordinates, so distorted HEX8 elements qualify;
-QUAD4 recovery is linear in physical coordinates, which agrees with reference
-space only under an affine map.
-The check includes ghost elements and all MPI ranks. For dimension $d$, there
+moments on each eligible interface-adjacent affine QUAD4 or HEX8 with a tensor
+volume rule containing two Gauss points per direction. HEX8 recovery is linear
+in reference coordinates, so distorted HEX8 elements qualify; QUAD4 recovery
+is linear in physical coordinates, which agrees with reference space only
+under an affine map.
+The check includes ghost elements. MPI reductions select the storage layout
+without disabling eligible elements. When every element uses the same eligible
+ordered rule, recovery shares its reference points without a per-element lookup.
+Otherwise, each eligible element retains its own quadrature-point ordering,
+while ineligible elements use explicit weights. For dimension $d$, there
 are $2^d$ samples $\xi_q$ and $d+1$ moments. The recovery weight at reference
 target $t$ is $(1 + 3 t \cdot \xi_q) / 2^d$. Stress and its linearization,
 including the F-bar contribution, reuse the moments across interface points.
 
-If certification fails, recovery stores explicit weights. Generic recovery
+For elements that fail certification, recovery stores explicit weights. Generic recovery
 uses a physical-space least-squares solve, including on distorted QUAD4
 elements. The setup reuses complete orthogonal decompositions for identical
 ordered, centered volume quadrature points on each MPI rank. HEX8 elements
