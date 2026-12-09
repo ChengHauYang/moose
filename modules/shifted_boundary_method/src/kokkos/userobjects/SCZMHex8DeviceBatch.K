@@ -1,0 +1,162 @@
+//* This file is part of the MOOSE framework
+//* https://www.mooseframework.org
+//*
+//* All rights reserved, see COPYRIGHT for full restrictions
+//* https://github.com/idaholab/moose/blob/master/COPYRIGHT
+//*
+//* Licensed under LGPL 2.1, please see LICENSE for details
+//* https://www.gnu.org/licenses/lgpl-2.1.html
+
+#include "SCZMHex8Batch.h"
+#include "KokkosCohesiveZoneModelTools.h"
+
+namespace SCZM
+{
+namespace
+{
+template <typename T>
+Kokkos::View<T *>
+upload(const char * name, const std::vector<T> & data)
+{
+  Kokkos::View<T *> view(std::string(name), data.size());
+  auto h = Kokkos::create_mirror_view(view);
+  std::copy(data.begin(), data.end(), h.data());
+  Kokkos::deep_copy(view, h);
+  return view;
+}
+
+class DeviceBatch final : public HexDeviceBatch
+{
+public:
+  DeviceBatch(const HexBatch & b, std::size_t ndof)
+    : points(upload("physical_hex8_points", b.points)),
+      basis(upload("physical_hex8_basis", b.basis)),
+      master(upload("physical_hex8_master", b.master)),
+      values("physical_hex8_u", ndof),
+      residual("physical_hex8_r", b.rows),
+      matrix("physical_hex8_k", b.entries)
+  {
+  }
+  bool evaluate(const std::vector<Real> &,
+                HexMaterial,
+                bool,
+                bool,
+                std::vector<Real> &,
+                std::vector<Real> &) override;
+
+private:
+  Kokkos::View<HexWorkPoint *> points;
+  Kokkos::View<HexBasis *> basis;
+  Kokkos::View<unsigned *> master;
+  Kokkos::View<Real *> values, residual, matrix;
+};
+
+bool
+DeviceBatch::evaluate(const std::vector<Real> & u,
+                      HexMaterial law,
+                      bool r,
+                      bool k,
+                      std::vector<Real> & out_r,
+                      std::vector<Real> & out_k)
+{
+  auto host = Kokkos::create_mirror_view(values);
+  std::copy(u.begin(), u.end(), host.data());
+  Kokkos::deep_copy(values, host);
+  if (r)
+    Kokkos::deep_copy(residual, 0.);
+  if (k)
+    Kokkos::deep_copy(matrix, 0.);
+  auto pts = points;
+  auto shapes = basis;
+  auto ids = master;
+  auto U = values;
+  auto R = residual;
+  auto K = matrix;
+  unsigned invalid = 0;
+  Kokkos::parallel_reduce(
+      "physical_hex8_virtual_work",
+      points.extent(0),
+      KOKKOS_LAMBDA(const unsigned q, unsigned & bad) {
+        const auto & pt = pts(q);
+        HexPointState s{};
+        s.mu = law.mu;
+        s.lambda = law.lambda;
+        s.normal_stiffness = law.kn;
+        s.tangent_stiffness = law.kt;
+        s.finite = law.finite;
+        s.cohesive = pt.cohesive;
+        for (unsigned i = 0; i < 3; ++i)
+          s.n[i] = pt.normal[i];
+        const auto * b = &shapes(pt.first_shape);
+        for (unsigned m = 0; m < pt.width; ++m)
+          for (unsigned i = 0; i < 3; ++i)
+          {
+            const auto value = U(3 * ids(pt.first_master + m) + i);
+            s.gap[i] += value * b[m].value;
+            for (unsigned d = 0; d < 3; ++d)
+            {
+              s.f[i][d] += value * b[m].g[d];
+              s.m[i][d] += value * b[m].mean[d];
+            }
+          }
+        if (!s.initialize())
+        {
+          ++bad;
+          return;
+        }
+        if (s.cohesive && s.finite && law.kn != law.kt)
+        {
+          Moose::Kokkos::Real33 F, rot, stretch, inverse;
+          for (unsigned i = 0; i < 3; ++i)
+            for (unsigned j = 0; j < 3; ++j)
+              F(i, j) = s.f[i][j];
+          Moose::Kokkos::CohesiveZoneModelTools::polarDecomposition3x3(F, rot, stretch, inverse);
+          Real dr[3][3][3][3];
+          if (k)
+            Moose::Kokkos::CohesiveZoneModelTools::computedRdF(rot, stretch, dr);
+          for (unsigned i = 0; i < 3; ++i)
+          {
+            s.axis[i] = 0;
+            for (unsigned j = 0; j < 3; ++j)
+            {
+              s.axis[i] += rot(i, j) * s.n[j];
+              if (k)
+                for (unsigned a = 0; a < 3; ++a)
+                  for (unsigned d = 0; d < 3; ++d)
+                    s.daxis[i][a][d] += dr[i][j][a][d] * s.n[j];
+            }
+          }
+        }
+        const unsigned nd = 3 * pt.width;
+        for (unsigned i = 0; i < nd; ++i)
+        {
+          if (r)
+            Kokkos::atomic_add(&R(pt.first_row + i), pt.weight * s.residual(i % 3, b[i / 3]));
+          if (k)
+            for (unsigned j = 0; j < nd; ++j)
+              Kokkos::atomic_add(&K(pt.first_matrix + i * nd + j),
+                                 pt.weight * s.tangent(i % 3, b[i / 3], j % 3, b[j / 3]));
+        }
+      },
+      invalid);
+  if (invalid)
+    return false;
+  if (r && !out_r.empty())
+  {
+    auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), residual);
+    std::copy_n(h.data(), out_r.size(), out_r.begin());
+  }
+  if (k && !out_k.empty())
+  {
+    auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), matrix);
+    std::copy_n(h.data(), out_k.size(), out_k.begin());
+  }
+  return true;
+}
+}
+std::unique_ptr<HexDeviceBatch>
+makeHexDeviceBatch(const HexBatch & b, std::size_t ndof)
+{
+  return std::make_unique<DeviceBatch>(b, ndof);
+}
+}

@@ -1,0 +1,29 @@
+[Tests]
+  design = SCZMHex8Assembly.md
+  mesh_mode = REPLICATED
+  [geometry]
+    type = RunCommand
+    command = 'python3 prepare_hex8.py .'
+    required_python_packages = numpy
+    requirement = 'The three-grain reference quadrature shall conserve each physical volume and interface area through the triple junction.'
+  []
+  [cpu_tangent]
+    type = PetscJacobianTester
+    input = elastic.i
+    prereq = geometry
+    compute_devices = cpu
+    cli_args = 'Outputs/exodus=false'
+    run_sim = true
+    requirement = 'The loaded physical HEX8 tangent shall differentiate projected bulk work and the rotated anisotropic cohesive law on independent Cartesian masters.'
+  []
+  [kokkos_tangent]
+    type = PetscJacobianTester
+    input = elastic.i
+    prereq = geometry
+    capabilities = kokkos
+    cli_args = 'device=true Outputs/exodus=false'
+    compute_devices = 'cpu cuda'
+    run_sim = true
+    requirement = 'The Kokkos physical HEX8 tangent shall match perturbations of the finite-strain residual with physical grain-cell averaging.'
+  []
+[]
