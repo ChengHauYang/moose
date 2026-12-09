@@ -441,21 +441,6 @@ public:
    * @returns The list of boundaries
    */
   const auto & getMaterialBoundaries() const { return _material_boundaries; }
-
-  /// Grants the correctness-test object direct access to the general face-map path.
-  friend class ::KokkosFaceMapVerifier;
-
-  /**
-   * Compute face physical map using the general shape-function path, bypassing the uniform cache.
-   * Accessible only to the KokkosFaceMapVerifier friend.
-   */
-  KOKKOS_FUNCTION void computePhysicalMapGeneral(const ElementInfo info,
-                                                 const unsigned int side,
-                                                 const unsigned int qp,
-                                                 Real33 * const jacobian,
-                                                 Real * const JxW,
-                                                 Real3 * const q_points,
-                                                 Real3 * const normal) const;
 #endif
 
 private:
@@ -475,6 +460,21 @@ private:
    * Cache physical maps on element quadrature points
    */
   void cachePhysicalMap();
+#ifdef MOOSE_KOKKOS_SCOPE
+  /// Grants the correctness-test object direct access to the general face-map path.
+  friend class ::KokkosFaceMapVerifier;
+  /**
+   * Compute face physical map using the general shape-function path, bypassing the uniform cache.
+   * Accessible only to the KokkosFaceMapVerifier friend.
+   */
+  KOKKOS_FUNCTION void computePhysicalMapGeneral(const ElementInfo info,
+                                                 const unsigned int side,
+                                                 const unsigned int qp,
+                                                 Real33 * const jacobian,
+                                                 Real * const JxW,
+                                                 Real3 * const q_points,
+                                                 Real3 * const normal) const;
+#endif
 
   /**
    * Reference of the MOOSE problem
