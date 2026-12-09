@@ -8,51 +8,52 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #pragma once
-#include "SCZMHex8Point.h"
+#include "SCZMPhysicalPoint.h"
 #include <memory>
 #include <vector>
 
 namespace SCZM
 {
-struct HexMaterial
+struct PhysicalMaterial
 {
   bool finite;
   Real mu, lambda, kn, kt;
 };
 
-struct HexWorkPoint
+struct PhysicalWorkPoint
 {
   std::size_t first_shape, first_master, first_row, first_matrix;
-  unsigned width, grain;
+  unsigned width, grain, components;
   std::size_t material_point;
   bool cohesive;
   Real weight, normal[3];
 };
 
 /// Immutable integration and communication layout for the physical patches owned by this rank.
-struct HexBatch
+struct PhysicalBatch
 {
-  std::vector<HexWorkPoint> points;
-  std::vector<HexBasis> basis;
+  std::vector<PhysicalWorkPoint> points;
+  std::vector<PhysicalBasis> basis;
   std::vector<unsigned> master;
   std::size_t rows = 0, entries = 0, bulk_points = 0;
 };
 
-class HexDeviceBatch
+class PhysicalDeviceBatch
 {
 public:
-  virtual ~HexDeviceBatch() = default;
+  virtual ~PhysicalDeviceBatch() = default;
   virtual std::string memoryDevice() const = 0;
   virtual bool project(const std::vector<Real> & u, Real *& input, std::size_t count) = 0;
   virtual bool evaluate(const std::vector<Real> & u,
-                        HexMaterial material,
-                        HexConstitutiveResponse cp,
+                        PhysicalMaterial material,
+                        PhysicalConstitutiveResponse cp,
                         bool residual,
                         bool tangent,
                         std::vector<Real> & r,
                         std::vector<Real> & k) = 0;
 };
 #ifdef MOOSE_KOKKOS_ENABLED
-std::unique_ptr<HexDeviceBatch> makeHexDeviceBatch(const HexBatch & batch, std::size_t ndof);
+std::unique_ptr<PhysicalDeviceBatch> makePhysicalDeviceBatch(const PhysicalBatch & batch,
+                                                             std::size_t ndof);
 #endif
 }

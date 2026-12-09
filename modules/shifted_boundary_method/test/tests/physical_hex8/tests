@@ -1,5 +1,5 @@
 [Tests]
-  design = SCZMHex8Assembly.md
+  design = SCZMPhysicalAssembly.md
   issues = '#33666'
   [geometry]
     type = RunCommand
@@ -39,7 +39,7 @@
     type = RunCommand
     prereq = small_unprojected_solve
     compute_devices = cpu
-    command = 'python3 check_operator.py physical_rule --prefix small_unprojected --small --unprojected'
+    command = 'python3 check_operator.py physical_rule --prefix small_unprojected --small --unprojected --gold gold/small_unprojected_hex8.csv'
     required_python_packages = 'numpy scipy'
     requirement = 'The unprojected small-strain HEX8 residual and loaded Jacobian shall agree with independent physical virtual work.'
   []
@@ -58,7 +58,7 @@
     prereq = nearly_incompressible_solve
     capabilities = kokkos
     compute_devices = 'cpu cuda'
-    command = 'python3 check_operator.py physical_rule --prefix nearly_incompressible --nu .4995 --last-step'
+    command = 'python3 check_operator.py physical_rule --prefix nearly_incompressible --nu .4995 --last-step --gold gold/nearly_incompressible_hex8.csv'
     required_python_packages = 'numpy scipy'
     requirement = 'The projected, nearly incompressible finite-strain HEX8 residual and loaded Jacobian shall agree with independent physical virtual work.'
   []
@@ -69,7 +69,7 @@
     compute_devices = cpu
     cli_args = 'master_mesh=physical_rule/masters.msh geometry=physical_rule/physical.dat BCs/rx/function=-2 Outputs/exodus=false'
     expect_exit_code = 1
-    expect_out = 'Nonpositive deformation determinant at a physical HEX8 quadrature point'
+    expect_out = 'Nonpositive deformation determinant at a physical SCZM quadrature point'
     absent_out = 'Solve Converged!'
     requirement = 'An inverted physical trial shall report a nonlinear domain failure and shall never be accepted as a zero residual equilibrium.'
   []
@@ -95,5 +95,53 @@
     command = 'python3 check_crystal.py crystal_rule --model multislip.i'
     required_python_packages = 'numpy scipy neml2 torch'
     requirement = 'Independent replay of accepted physical quadrature histories shall reproduce the nominal virtual work and the loaded algorithmic directional derivative.'
+  []
+  [triangle_geometry]
+    type = RunCommand
+    command = 'python3 prepare_simplex.py triangle_rule --dim 2'
+    required_python_packages = numpy
+    requirement = 'The cut triangle reference geometry shall conserve the separate grain volumes and physical interface measure.'
+  []
+  [triangle_solve]
+    type = RunApp
+    input = triangle.i
+    prereq = triangle_geometry
+    capabilities = kokkos
+    compute_devices = 'cpu cuda'
+    cli_args = 'geometry=triangle_rule/physical.dat master_mesh=triangle_rule/masters.msh finite=false project=false device=true Outputs/file_base=triangle_rule/triangle -pc_factor_mat_solver_type mumps -snes_monitor_solution ascii:triangle_rule/triangle_iterates.m:ascii_matlab -snes_monitor_residual ascii:triangle_rule/triangle_residual.m:ascii_matlab -ksp_view_mat ascii:triangle_rule/triangle_tangents.m:ascii_matlab'
+    expect_out = 'Solve Converged!'
+    requirement = 'Physical SCZM shall solve the unfitted Kokkos plane-strain TRI3 benchmark.'
+  []
+  [triangle_operator]
+    type = RunCommand
+    prereq = triangle_solve
+    capabilities = kokkos
+    compute_devices = 'cpu cuda'
+    command = 'python3 check_operator.py triangle_rule --prefix triangle --small --unprojected'
+    required_python_packages = 'numpy scipy'
+    requirement = 'Physical SCZM shall reproduce the independent Kokkos plane-strain TRI3 residual and loaded Jacobian.'
+  []
+  [tetrahedron_geometry]
+    type = RunCommand
+    command = 'python3 prepare_simplex.py tetrahedron_rule --dim 3'
+    required_python_packages = numpy
+    requirement = 'The cut tetrahedron reference geometry shall conserve the separate grain volumes and physical interface measure.'
+  []
+  [tetrahedron_solve]
+    type = RunApp
+    input = elastic.i
+    prereq = tetrahedron_geometry
+    compute_devices = cpu
+    cli_args = 'geometry=tetrahedron_rule/physical.dat master_mesh=tetrahedron_rule/masters.msh project=false Outputs/file_base=tetrahedron_rule/tetrahedron -pc_factor_mat_solver_type mumps -snes_monitor_solution ascii:tetrahedron_rule/tetrahedron_iterates.m:ascii_matlab -snes_monitor_residual ascii:tetrahedron_rule/tetrahedron_residual.m:ascii_matlab -ksp_view_mat ascii:tetrahedron_rule/tetrahedron_tangents.m:ascii_matlab'
+    expect_out = 'Solve Converged!'
+    requirement = 'Physical SCZM shall solve the unfitted CPU finite-strain TET4 benchmark.'
+  []
+  [tetrahedron_operator]
+    type = RunCommand
+    prereq = tetrahedron_solve
+    compute_devices = cpu
+    command = 'python3 check_operator.py tetrahedron_rule --prefix tetrahedron --unprojected'
+    required_python_packages = 'numpy scipy'
+    requirement = 'Physical SCZM shall reproduce the independent CPU finite-strain TET4 residual and loaded Jacobian.'
   []
 []

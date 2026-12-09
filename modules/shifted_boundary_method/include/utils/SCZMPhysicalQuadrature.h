@@ -17,43 +17,41 @@
 namespace SCZM
 {
 using Vec3 = std::array<Real, 3>;
-struct Hex8Shape
+struct PhysicalShape
 {
   Real value;
   Vec3 grad;
 };
-struct Hex8Master
+struct PhysicalMaster
 {
   subdomain_id_type grain;
-  std::array<unsigned int, 3> vertex;
+  Vec3 position;
 };
-struct Hex8Point
+struct PhysicalPoint
 {
   Vec3 x;
   Real weight;
 };
-struct Hex8Patch
+struct PhysicalPatch
 {
   unsigned int grain;
   unsigned int neighbor;
-  std::array<unsigned int, 3> cell;
   Vec3 normal;
   Real measure = 0;
   std::vector<unsigned int> masters;
-  std::vector<Hex8Point> points;
+  std::vector<PhysicalPoint> points;
   // Point-major rows. For a cohesive patch value is N+ - N- and grad is the
   // average of the two raw gradients, both evaluated at the same physical point.
-  std::vector<Hex8Shape> shapes;
+  std::vector<PhysicalShape> shapes;
   std::vector<Vec3> mean_gradient;
 };
 
-/// Precomputed integration on the fixed unit Cartesian reference grid. All indices
-/// in a patch refer to independent grainwise masters, including on gained volumes.
-struct Hex8Quadrature
+/// Physical quadrature and basis data composed with grainwise extension constraints.
+struct PhysicalQuadrature
 {
-  explicit Hex8Quadrature(std::istream & input);
-  unsigned int n;
-  std::vector<Hex8Master> masters;
-  std::vector<Hex8Patch> patches;
+  explicit PhysicalQuadrature(std::istream & input);
+  unsigned int dimension;
+  std::vector<PhysicalMaster> masters;
+  std::vector<PhysicalPatch> patches;
 };
 }

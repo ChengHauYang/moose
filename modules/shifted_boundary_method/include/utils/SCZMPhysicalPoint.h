@@ -11,9 +11,9 @@
 
 #ifdef MOOSE_KOKKOS_SCOPE
 #include "KokkosHeader.h"
-#define SCZM_HEX_FN KOKKOS_INLINE_FUNCTION
+#define SCZM_PHYSICAL_FN KOKKOS_INLINE_FUNCTION
 #else
-#define SCZM_HEX_FN inline
+#define SCZM_PHYSICAL_FN inline
 #endif
 
 #include "MooseTypes.h"
@@ -22,47 +22,50 @@
 namespace SCZM
 {
 #ifdef MOOSE_KOKKOS_SCOPE
-namespace hex_math = ::Kokkos;
+namespace physical_math = ::Kokkos;
 #else
-namespace hex_math = std;
+namespace physical_math = std;
 #endif
 /// Values and physical gradients after applying the grainwise extension matrix.
-struct HexBasis
+struct PhysicalBasis
 {
   Real value, g[3], mean[3];
 };
 
-SCZM_HEX_FN Real
+SCZM_PHYSICAL_FN Real
 dot3(const Real * a, const Real * b)
 {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 /// P and dP/dPhi at fixed accepted history, where Phi is the constitutive input.
-struct HexConstitutiveResponse
+struct PhysicalConstitutiveResponse
 {
   const Real * p = nullptr;
   const Real * a = nullptr;
 };
 
-struct HexPointState
+struct PhysicalPointState
 {
   Real f[3][3], m[3][3], invt[3][3], minvt[3][3], gap[3], n[3];
   Real mu, lambda, normal_stiffness, tangent_stiffness;
   bool finite, cohesive;
-  HexConstitutiveResponse cp;
+  PhysicalConstitutiveResponse cp;
   Real alpha, pf, af[3][3], fa[3][3], faf;
   Real jm, jf, alpha2mu, f2, pressure, area, area_gradient[3][3];
   // Rotated reference normal and its derivative with respect to the raw midplane F.
   Real axis[3], daxis[3][3][3];
 
-  SCZM_HEX_FN void
-  gather(const Real * u, const unsigned * masters, const HexBasis * basis, unsigned width)
+  SCZM_PHYSICAL_FN void gather(const Real * u,
+                               const unsigned * masters,
+                               const PhysicalBasis * basis,
+                               unsigned width,
+                               unsigned components)
   {
     for (unsigned m = 0; m < width; ++m)
-      for (unsigned i = 0; i < 3; ++i)
+      for (unsigned i = 0; i < components; ++i)
       {
-        const Real value = u[3 * masters[m] + i];
+        const Real value = u[components * masters[m] + i];
         gap[i] += value * basis[m].value;
         for (unsigned d = 0; d < 3; ++d)
         {
@@ -72,7 +75,7 @@ struct HexPointState
       }
   }
 
-  SCZM_HEX_FN Real inverseTranspose(const Real a[3][3], Real it[3][3]) const
+  SCZM_PHYSICAL_FN Real inverseTranspose(const Real a[3][3], Real it[3][3]) const
   {
     for (unsigned i = 0; i < 3; ++i)
       for (unsigned j = 0; j < 3; ++j)
@@ -87,7 +90,7 @@ struct HexPointState
   }
 
   /// Input tensors are displacement gradients. Physical finite strain uses F=I+H.
-  SCZM_HEX_FN bool initialize()
+  SCZM_PHYSICAL_FN bool initialize()
   {
     area = 1;
     for (unsigned d = 0; d < 3; ++d)
@@ -107,7 +110,7 @@ struct HexPointState
       Real v[3];
       for (unsigned i = 0; i < 3; ++i)
         v[i] = dot3(invt[i], n);
-      const Real norm = hex_math::sqrt(dot3(v, v));
+      const Real norm = physical_math::sqrt(dot3(v, v));
       area = jf * norm;
       for (unsigned i = 0; i < 3; ++i)
         for (unsigned j = 0; j < 3; ++j)
@@ -122,14 +125,14 @@ struct HexPointState
     jm = inverseTranspose(m, minvt);
     if (!(jm > 0))
       return false;
-    alpha = hex_math::cbrt(jm / jf);
+    alpha = physical_math::cbrt(jm / jf);
     alpha2mu = mu * alpha * alpha;
     f2 = dot3(f[0], f[0]) + dot3(f[1], f[1]) + dot3(f[2], f[2]);
-    pressure = lambda * hex_math::log(jm) - mu;
+    pressure = lambda * physical_math::log(jm) - mu;
     return true;
   }
   /// Contractions with the raw F are shared by all basis variations of Phi=alpha F.
-  SCZM_HEX_FN void setResponse(HexConstitutiveResponse response, std::size_t point)
+  SCZM_PHYSICAL_FN void setResponse(PhysicalConstitutiveResponse response, std::size_t point)
   {
     cp.p = response.p + 9 * point;
     cp.a = response.a ? response.a + 81 * point : nullptr;
@@ -149,12 +152,12 @@ struct HexPointState
       }
   }
 
-  SCZM_HEX_FN Real traction(unsigned i) const
+  SCZM_PHYSICAL_FN Real traction(unsigned i) const
   {
     return tangent_stiffness * gap[i] +
            (normal_stiffness - tangent_stiffness) * dot3(axis, gap) * axis[i];
   }
-  SCZM_HEX_FN Real residual(unsigned i, const HexBasis & w) const
+  SCZM_PHYSICAL_FN Real residual(unsigned i, const PhysicalBasis & w) const
   {
     if (cohesive)
       return w.value * area * traction(i);
@@ -172,7 +175,10 @@ struct HexPointState
     return alpha2mu * (dot3(f[i], w.g) + f2 * (mw - dot3(invt[i], w.g)) / 3) + pressure * mw;
   }
 
-  SCZM_HEX_FN Real tangent(unsigned i, const HexBasis & w, unsigned j, const HexBasis & v) const
+  SCZM_PHYSICAL_FN Real tangent(unsigned i,
+                                const PhysicalBasis & w,
+                                unsigned j,
+                                const PhysicalBasis & v) const
   {
     if (cohesive)
     {
@@ -209,4 +215,4 @@ struct HexPointState
   }
 };
 }
-#undef SCZM_HEX_FN
+#undef SCZM_PHYSICAL_FN

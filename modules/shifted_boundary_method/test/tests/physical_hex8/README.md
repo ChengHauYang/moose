@@ -1,4 +1,4 @@
-# Direct HEX8 verification
+# Physical SCZM verification
 
 The example has three grains in a unit reference cube, an oblique cohesive plane and a triple junction. The mesh carries independent displacement nodes per grain. A tetrahedron contributes physical quadrature coordinates and weights. At each point the application evaluates the original eight tensor-product functions, including the mixed trilinear term, before applying the Cartesian extension stencils.
 
@@ -9,6 +9,13 @@ Run the focused MOOSE tests from the checkout root on a configured Mac.
 ./scripts/mac/moose.sh test shifted_boundary_method physical_hex8 -j 3
 ./scripts/mac/moose.sh test shifted_boundary_method physical_hex8 -p 2 -j 2 --distributed-mesh
 ```
+
+The same assembler also runs an unfitted TRI3 plane-strain case and a
+TET4 finite-strain case on perturbed simplicial meshes. `prepare_simplex.py` generates
+their master meshes and physical integration data. The HEX8 tests compare final master
+displacements with the previous HEX8 implementation (commit `ecacb6b2b4c`) and compare
+loaded residuals and Jacobian actions with the independent Python operator. See
+`SCZMPhysicalAssembly.md` for the `SCZM_PHYSICAL_V1` geometry format.
 
 For local experiments, activate the matching MOOSE environment and set `PYTHONPATH` to the NEML2 installation used by the executable when needed. The following creates a directory containing the input, geometry, and all data for the independent crystal check.
 

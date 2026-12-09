@@ -16,9 +16,12 @@ def evaluate(u, old, older, times, model, patches, master, project):
     angles = []
     grain_angles = np.array([[0, 0, 0], [0.12, -0.07, 0.04], [-0.08, 0.03, 0.14]])
     r = np.zeros_like(u)
-    for sides, N, G, w, n in patches:
+    for sides, basis_data, w, n in patches:
         corners = [C @ u[ids] for ids, C in sides]
-        F = [eye + np.einsum("ai,qaj->qij", c, G) for c in corners]
+        F = [
+            eye + np.einsum("ai,qaj->qij", c, G)
+            for c, (_, G) in zip(corners, basis_data)
+        ]
         if len(sides) == 2:
             mid = (F[0] + F[1]) / 2
             L, _, Rt = np.linalg.svd(mid)
@@ -28,13 +31,12 @@ def evaluate(u, old, older, times, model, patches, master, project):
                 * (np.linalg.inv(mid).transpose(0, 2, 1) @ n),
                 axis=1,
             )
-            gap = N @ (corners[1] - corners[0])
-            force = N.T @ (
-                (w * area)[:, None]
-                * (6e4 * gap + 4e4 * (gap * axis).sum(axis=1)[:, None] * axis)
+            gap = basis_data[1][0] @ corners[1] - basis_data[0][0] @ corners[0]
+            traction = (w * area)[:, None] * (
+                6e4 * gap + 4e4 * (gap * axis).sum(axis=1)[:, None] * axis
             )
-            for sign, (ids, C) in zip((-1, 1), sides):
-                r[ids] += sign * C.T @ force
+            for sign, (ids, C), (N, _) in zip((-1, 1), sides, basis_data):
+                r[ids] += sign * C.T @ (N.T @ traction)
             continue
         F = F[0]
         M = np.average(F, axis=0, weights=w)
@@ -43,8 +45,8 @@ def evaluate(u, old, older, times, model, patches, master, project):
         )
         ids, C = sides[0]
         phi.append(alpha[:, None, None] * F)
-        angles.append(np.tile(grain_angles[master[ids[0], 0] - 1], (len(w), 1)))
-        bulk.append((F, M, alpha, G, w, ids, C))
+        angles.append(np.tile(grain_angles[int(master[ids[0], 0]) - 1], (len(w), 1)))
+        bulk.append((F, M, alpha, basis_data[0][1], w, ids, C))
     x = torch.from_numpy(np.concatenate(phi))
     nq = len(x)
     state = {
@@ -94,9 +96,9 @@ def main():
     model = neml2.load_input(str(args.model or base / "multislip.i")).get_model(
         "model_with_pk2_stress"
     )
-    n, masters, patches = geometry(base / "physical.dat")
+    dim, masters, patches = geometry(base / "physical.dat")
     left = masters[:, 1] == 0
-    right = masters[:, 1] == n
+    right = masters[:, 1] == 1
     free = np.repeat(~(left | right), 3)
     history = [None, None]
     with exodus_arrays(base / "crystal_out.e") as db:
@@ -104,7 +106,7 @@ def main():
     assert len(accepted_times) >= 3 and np.all(np.diff(accepted_times) > 0)
     for step in range(1, len(accepted_times)):
         times = accepted_times[[step, step - 1, max(0, step - 2)]]
-        u = read_solution(base / "crystal_out.e", n, masters, step)
+        u = read_solution(base / "crystal_out.e", dim, masters, step)
 
         def virtual_work(v):
             return evaluate(

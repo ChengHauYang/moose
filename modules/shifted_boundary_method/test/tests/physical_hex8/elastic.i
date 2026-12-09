@@ -21,7 +21,7 @@ device = false
 []
 [UserObjects]
   [physical]
-    type = SCZMHex8Assembly
+    type = SCZMPhysicalAssembly
     geometry = ${geometry}
     displacements = 'ux uy uz'
     young_modulus = 10

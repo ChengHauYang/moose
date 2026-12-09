@@ -7,7 +7,7 @@
 //* Licensed under LGPL 2.1, please see LICENSE for details
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
-#include "SCZMHex8CrystalPlasticity.h"
+#include "SCZMPhysicalCrystalPlasticity.h"
 #include "NEML2ModelHandle.h"
 #ifdef NEML2_ENABLED
 #include <c10/core/impl/VirtualGuardImpl.h>
@@ -18,7 +18,7 @@ namespace SCZM
 #ifdef NEML2_ENABLED
 namespace
 {
-class CrystalModel final : public HexCrystalPlasticity
+class CrystalModel final : public PhysicalCrystalPlasticity
 {
 public:
   CrystalModel(const std::string & file,
@@ -56,7 +56,7 @@ public:
                 Real,
                 Real,
                 bool,
-                HexConstitutiveResponse *,
+                PhysicalConstitutiveResponse *,
                 std::vector<Real> *) override;
 
 private:
@@ -75,7 +75,7 @@ CrystalModel::evaluate(Real * values,
                        Real t_old,
                        Real t_older,
                        bool jacobian,
-                       HexConstitutiveResponse * response,
+                       PhysicalConstitutiveResponse * response,
                        std::vector<Real> * next_history)
 {
   const auto n = angles.size(0);
@@ -157,16 +157,16 @@ CrystalModel::evaluate(Real * values,
 }
 #endif
 
-std::unique_ptr<HexCrystalPlasticity>
-makeHexCrystalPlasticity(const std::string & file,
-                         bool eager,
-                         const std::string & device,
-                         const std::vector<Real> & orientation)
+std::unique_ptr<PhysicalCrystalPlasticity>
+makePhysicalCrystalPlasticity(const std::string & file,
+                              bool eager,
+                              const std::string & device,
+                              const std::vector<Real> & orientation)
 {
 #ifdef NEML2_ENABLED
   return std::make_unique<CrystalModel>(file, eager, device, orientation);
 #else
-  mooseError("The physical HEX8 crystal model requires a NEML2-enabled build.");
+  mooseError("The physical SCZM crystal model requires a NEML2-enabled build.");
 #endif
 }
 }

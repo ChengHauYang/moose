@@ -9,16 +9,16 @@
 
 #pragma once
 
-#include "SCZMHex8Batch.h"
+#include "SCZMPhysicalBatch.h"
 
 namespace SCZM
 {
 /// Physical-point history of the multiplicative NEML2 crystal model:
 /// nine components of Fp and the scalar slip hardening, per point and accepted time.
-class HexCrystalPlasticity
+class PhysicalCrystalPlasticity
 {
 public:
-  virtual ~HexCrystalPlasticity() = default;
+  virtual ~PhysicalCrystalPlasticity() = default;
   virtual void evaluate(Real * phi,
                         const std::string & memory_device,
                         const std::vector<Real> & old,
@@ -27,12 +27,12 @@ public:
                         Real t_old,
                         Real t_older,
                         bool jacobian,
-                        HexConstitutiveResponse * response,
+                        PhysicalConstitutiveResponse * response,
                         std::vector<Real> * next_history) = 0;
 };
-std::unique_ptr<HexCrystalPlasticity>
-makeHexCrystalPlasticity(const std::string & file,
-                         bool eager,
-                         const std::string & device,
-                         const std::vector<Real> & orientation);
+std::unique_ptr<PhysicalCrystalPlasticity>
+makePhysicalCrystalPlasticity(const std::string & file,
+                              bool eager,
+                              const std::string & device,
+                              const std::vector<Real> & orientation);
 }

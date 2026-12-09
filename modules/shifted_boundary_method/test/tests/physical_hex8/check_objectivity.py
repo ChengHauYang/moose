@@ -45,12 +45,12 @@ def main():
     if args.reference is None:
         write_input(args.directory / "rotated.i")
         return
-    n, m, _ = geometry(args.directory / "physical.dat")
-    coord = m[:, 1:] / n
+    dim, m, _ = geometry(args.directory / "physical.dat")
+    coord = m[:, 1:]
     Q = rotation()
     for step in (1, 2):
-        u = read_solution(args.reference / "crystal_out.e", n, m, step)
-        actual = read_solution(args.directory / "rotated_out.e", n, m, step)
+        u = read_solution(args.reference / "crystal_out.e", dim, m, step)
+        actual = read_solution(args.directory / "rotated_out.e", dim, m, step)
         pulled = (coord + actual) @ Q - coord
         # Normalize by the physical deformation after removing the prescribed rigid motion.
         err = np.linalg.norm(pulled - u) / np.linalg.norm(u)

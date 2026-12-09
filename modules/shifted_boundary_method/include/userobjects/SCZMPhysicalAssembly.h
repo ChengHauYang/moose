@@ -10,16 +10,16 @@
 #pragma once
 #include "GeneralUserObject.h"
 #include "TaggingInterface.h"
-#include "SCZMHex8Quadrature.h"
-#include "SCZMHex8Batch.h"
-#include "SCZMHex8CrystalPlasticity.h"
+#include "SCZMPhysicalQuadrature.h"
+#include "SCZMPhysicalBatch.h"
+#include "SCZMPhysicalCrystalPlasticity.h"
 
-/// Physical bulk and cohesive integration on independent grainwise Cartesian HEX8 master DOFs.
-class SCZMHex8Assembly : public GeneralUserObject, protected TaggingInterface
+/// Physical bulk and cohesive integration on independent grainwise master DOFs.
+class SCZMPhysicalAssembly : public GeneralUserObject, protected TaggingInterface
 {
 public:
   static InputParameters validParams();
-  SCZMHex8Assembly(const InputParameters &);
+  SCZMPhysicalAssembly(const InputParameters &);
   void initialSetup() override;
   void timestepSetup() override;
   void initialize() override {}
@@ -42,17 +42,17 @@ private:
   bool evaluateHost(
       const std::vector<Real> &, bool, bool, std::vector<Real> &, std::vector<Real> &) const;
   NonlinearSystemBase & _system;
-  SCZM::Hex8Quadrature _geometry;
-  SCZM::HexMaterial _law;
+  SCZM::PhysicalQuadrature _geometry;
+  SCZM::PhysicalMaterial _law;
   std::vector<std::array<dof_id_type, 3>> _master_dofs;
   std::vector<processor_id_type> _owner;
   std::vector<dof_id_type> _indices;
   std::vector<std::vector<dof_id_type>> _patch_dofs;
   std::array<unsigned, 3> _variable;
-  SCZM::HexBatch _batch;
-  std::unique_ptr<SCZM::HexDeviceBatch> _device;
-  std::unique_ptr<SCZM::HexCrystalPlasticity> _crystal;
-  SCZM::HexConstitutiveResponse _response;
+  SCZM::PhysicalBatch _batch;
+  std::unique_ptr<SCZM::PhysicalDeviceBatch> _device;
+  std::unique_ptr<SCZM::PhysicalCrystalPlasticity> _crystal;
+  SCZM::PhysicalConstitutiveResponse _response;
   std::vector<Real> _phi;
   std::string _memory_device = "cpu";
   std::vector<Real> & _history;

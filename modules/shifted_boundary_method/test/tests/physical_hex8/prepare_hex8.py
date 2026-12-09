@@ -71,33 +71,36 @@ def polygon_rule(vertices, q, w):
 
 def polytope(ij, n, planes):
     """Build bounded reference faces, with each physical plane clipped to this cell."""
-    v = (ij + CORNERS) / n
+    faces = (
+        [0, 1, 2, 3],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [3, 2, 6, 7],
+        [0, 3, 7, 4],
+        [1, 2, 6, 5],
+    )
+    return clip_polytope((ij + CORNERS) / n, faces, planes)
+
+
+def clip_polytope(v, face_indices, planes):
     if any(np.all(v @ normal >= c) for normal, c in planes):
         return []
     # Each half-space contributes at most one face. Construct physical plane sections
     # from intersections with the cube edges before clipping them by the other planes.
-    edges = [
-        (a, b)
-        for i, a in enumerate(v)
-        for j, b in enumerate(v[:i])
-        if np.count_nonzero(CORNERS[i] != CORNERS[j]) == 1
-    ]
-    faces = [
-        (v[row], -1)
-        for row in (
-            [0, 1, 2, 3],
-            [4, 5, 6, 7],
-            [0, 1, 5, 4],
-            [3, 2, 6, 7],
-            [0, 3, 7, 4],
-            [1, 2, 6, 5],
-        )
-    ]
+    edges = sorted(
+        {
+            tuple(sorted((a, b)))
+            for row in face_indices
+            for a, b in zip(row, np.roll(row, -1))
+        }
+    )
+    faces = [(v[list(row)], -1) for row in face_indices]
     for k, (normal, c) in enumerate(planes):
         # A cut coincident with a cube face has one physical owner and one face.
         faces = [(face, tag) for face, tag in faces if not np.all(face @ normal == c)]
         points = []
-        for a, b in edges:
+        for i, j in edges:
+            a, b = v[j], v[i]
             da, db = normal @ a - c, normal @ b - c
             if da == 0:
                 points.append(a)
@@ -185,17 +188,20 @@ def prepare(n, order, directory):
         [(-CUT, -0.31), (Z, TRIPLE)],
         [(-CUT, -0.31), (-Z, -TRIPLE)],
     ]
+    parents = {tuple(ij): cell for cell, (_, ij, _) in enumerate(hexes)}
     volumes = np.zeros(3)
     areas = np.zeros(3)
     with (directory / "physical.dat").open("w") as f:
         # Each grain-cell block stores one extension per corner and physical quadrature.
-        # The assembler evaluates HEX8 and combines its eight rows once on setup.
-        print("SCZM_HEX8_V1", n, len(masters), file=f)
-        for (g, *v), idx in masters.items():
-            print(g + 1, *v, file=f)
+        print("SCZM_PHYSICAL_V1", 3, len(masters), len(hexes), file=f)
+        for g, *v in masters:
+            print(g + 1, *(np.array(v) / n), file=f)
+        for _, ij, _ in hexes:
+            print("HEX8", *((ij + CORNERS) / n).ravel(), file=f)
 
         def record(g, other, ij, pts, wts, N):
-            print(g + 1, other + 1, *ij, len(wts), *N, file=f)
+            cell = parents[tuple(ij)]
+            print(g + 1, other + 1, cell, cell, len(wts), *N, file=f)
             for side in [g, other] if other >= 0 else [g]:
                 cols, E = extension(ij, side)
                 print(len(cols), *cols, file=f)

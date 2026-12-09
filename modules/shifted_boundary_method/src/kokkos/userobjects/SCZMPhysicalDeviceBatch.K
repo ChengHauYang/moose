@@ -7,7 +7,7 @@
 //* Licensed under LGPL 2.1, please see LICENSE for details
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
-#include "SCZMHex8Batch.h"
+#include "SCZMPhysicalBatch.h"
 #include "KokkosNEML2Device.h"
 #include "KokkosCohesiveZoneModelTools.h"
 
@@ -26,31 +26,31 @@ upload(const char * name, const std::vector<T> & data)
   return view;
 }
 
-class DeviceBatch final : public HexDeviceBatch
+class DeviceBatch final : public PhysicalDeviceBatch
 {
 public:
-  DeviceBatch(const HexBatch & b, std::size_t ndof)
-    : points(upload("physical_hex8_points", b.points)),
-      basis(upload("physical_hex8_basis", b.basis)),
-      master(upload("physical_hex8_master", b.master)),
-      values("physical_hex8_u", ndof),
-      residual("physical_hex8_r", b.rows),
-      matrix("physical_hex8_k", b.entries)
+  DeviceBatch(const PhysicalBatch & b, std::size_t ndof)
+    : points(upload("sczm_physical_points", b.points)),
+      basis(upload("sczm_physical_basis", b.basis)),
+      master(upload("sczm_physical_master", b.master)),
+      values("sczm_physical_u", ndof),
+      residual("sczm_physical_r", b.rows),
+      matrix("sczm_physical_k", b.entries)
   {
   }
   std::string memoryDevice() const override;
   bool project(const std::vector<Real> &, Real *&, std::size_t) override;
   bool evaluate(const std::vector<Real> &,
-                HexMaterial,
-                HexConstitutiveResponse,
+                PhysicalMaterial,
+                PhysicalConstitutiveResponse,
                 bool,
                 bool,
                 std::vector<Real> &,
                 std::vector<Real> &) override;
 
 private:
-  Kokkos::View<HexWorkPoint *> points;
-  Kokkos::View<HexBasis *> basis;
+  Kokkos::View<PhysicalWorkPoint *> points;
+  Kokkos::View<PhysicalBasis *> basis;
   Kokkos::View<unsigned *> master;
   Kokkos::View<Real *> values, residual, matrix, phi;
   void load(const std::vector<Real> & u);
@@ -87,15 +87,19 @@ DeviceBatch::project(const std::vector<Real> & u, Real *& input, std::size_t cou
   auto F = phi;
   unsigned invalid = 0;
   Kokkos::parallel_reduce(
-      "physical_hex8_constitutive_input",
+      "sczm_physical_constitutive_input",
       points.extent(0),
       KOKKOS_LAMBDA(const unsigned q, unsigned & bad) {
         const auto & p = pts(q);
         if (p.cohesive)
           return;
-        HexPointState state{};
+        PhysicalPointState state{};
         state.finite = true;
-        state.gather(U.data(), ids.data() + p.first_master, shapes.data() + p.first_shape, p.width);
+        state.gather(U.data(),
+                     ids.data() + p.first_master,
+                     shapes.data() + p.first_shape,
+                     p.width,
+                     p.components);
         if (!state.initialize())
         {
           ++bad;
@@ -111,8 +115,8 @@ DeviceBatch::project(const std::vector<Real> & u, Real *& input, std::size_t cou
 
 bool
 DeviceBatch::evaluate(const std::vector<Real> & u,
-                      HexMaterial law,
-                      HexConstitutiveResponse cp,
+                      PhysicalMaterial law,
+                      PhysicalConstitutiveResponse cp,
                       bool r,
                       bool k,
                       std::vector<Real> & out_r,
@@ -133,11 +137,11 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
 
   unsigned invalid = 0;
   Kokkos::parallel_reduce(
-      "physical_hex8_virtual_work",
+      "sczm_physical_virtual_work",
       points.extent(0),
       KOKKOS_LAMBDA(const unsigned q, unsigned & bad) {
         const auto & pt = pts(q);
-        HexPointState s{};
+        PhysicalPointState s{};
         s.mu = law.mu;
         s.lambda = law.lambda;
         s.normal_stiffness = law.kn;
@@ -147,7 +151,7 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
         for (unsigned i = 0; i < 3; ++i)
           s.n[i] = pt.normal[i];
         const auto * b = &shapes(pt.first_shape);
-        s.gather(U.data(), ids.data() + pt.first_master, b, pt.width);
+        s.gather(U.data(), ids.data() + pt.first_master, b, pt.width, pt.components);
         if (!s.initialize())
         {
           ++bad;
@@ -178,15 +182,19 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
             }
           }
         }
-        const unsigned nd = 3 * pt.width;
+        const unsigned nd = pt.components * pt.width;
         for (unsigned i = 0; i < nd; ++i)
         {
           if (r)
-            Kokkos::atomic_add(&R(pt.first_row + i), pt.weight * s.residual(i % 3, b[i / 3]));
+            Kokkos::atomic_add(&R(pt.first_row + i),
+                               pt.weight * s.residual(i % pt.components, b[i / pt.components]));
           if (k)
             for (unsigned j = 0; j < nd; ++j)
               Kokkos::atomic_add(&K(pt.first_matrix + i * nd + j),
-                                 pt.weight * s.tangent(i % 3, b[i / 3], j % 3, b[j / 3]));
+                                 pt.weight * s.tangent(i % pt.components,
+                                                       b[i / pt.components],
+                                                       j % pt.components,
+                                                       b[j / pt.components]));
         }
       },
       invalid);
@@ -205,8 +213,8 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
   return true;
 }
 }
-std::unique_ptr<HexDeviceBatch>
-makeHexDeviceBatch(const HexBatch & b, std::size_t ndof)
+std::unique_ptr<PhysicalDeviceBatch>
+makePhysicalDeviceBatch(const PhysicalBatch & b, std::size_t ndof)
 {
   return std::make_unique<DeviceBatch>(b, ndof);
 }

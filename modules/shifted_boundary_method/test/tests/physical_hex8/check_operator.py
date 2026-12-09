@@ -10,42 +10,63 @@ from scipy.io import netcdf_file
 from scipy.sparse import coo_matrix
 
 
-def geometry(path):
-    from prepare_hex8 import shape
+def basis(element, vertices, points, dim):
+    if element == "HEX8":
+        from prepare_hex8 import shape
 
+        axes = vertices[[1, 3, 4]] - vertices[0]
+        inverse = np.linalg.inv(axes)
+        values, gradients = shape((points - vertices[0]) @ inverse)
+        return values, gradients @ inverse.T
+    assert element in ("TRI3", "TET4")
+    inverse = np.linalg.inv((vertices[1:] - vertices[0])[:, :dim])
+    xi = (points - vertices[0])[:, :dim] @ inverse
+    values = np.column_stack((1 - xi.sum(axis=1), xi))
+    gradients = np.vstack((-inverse.T.sum(axis=0), inverse.T))
+    gradients = np.pad(gradients, ((0, 0), (0, 3 - dim)))
+    return values, np.broadcast_to(gradients, (len(points), *gradients.shape))
+
+
+def geometry(path):
     patches = []
     with path.open() as stream:
-        magic, n, size = next(stream).split()
-        assert magic == "SCZM_HEX8_V1"
-        n = int(n)
-        master = np.array([next(stream).split() for _ in range(int(size))], int)
+        magic, dim, size, nparents = next(stream).split()
+        assert magic == "SCZM_PHYSICAL_V1"
+        dim = int(dim)
+        master = np.array([next(stream).split() for _ in range(int(size))], float)
+        parents = []
+        for _ in range(int(nparents)):
+            name, *coords = next(stream).split()
+            parents.append((name, np.array(coords, float).reshape(-1, 3)))
         for line in stream:
             if line.strip() == "END":
                 break
-            g, other, *rest = line.split()
-            cell = np.array(rest[:3], int)
-            nq = int(rest[3])
-            normal = np.array(rest[4:], float)
+            g, other, minus, plus, nq, *normal = line.split()
+            parents_used = (int(minus), int(plus)) if int(other) else (int(minus),)
             sides = []
-            for _ in range(1 + (int(other) != 0)):
+            for index in parents_used:
                 _, *cols = map(int, next(stream).split())
-                E = np.loadtxt([next(stream) for _ in range(8)], ndmin=2)
+                elem, vertices = parents[index]
+                E = np.loadtxt([next(stream) for _ in vertices], ndmin=2)
                 sides.append((cols, E))
-            qp = np.loadtxt([next(stream) for _ in range(nq)], ndmin=2)
-            N, grad = shape(n * qp[:, :3] - cell)
-            patches.append((sides, N, n * grad, qp[:, 3], normal))
-    return n, master, patches
+            qp = np.loadtxt([next(stream) for _ in range(int(nq))], ndmin=2)
+            basis_data = [basis(*parents[i], qp[:, :3], dim) for i in parents_used]
+            patches.append((sides, basis_data, qp[:, 3], np.array(normal, float)))
+    return dim, master, patches
 
 
 def residual(u, patches, finite, project, nu=0.45):
+    dim = u.shape[1]
+    u = np.pad(u, ((0, 0), (0, 3 - dim)))
     result = np.zeros_like(u)
     eye = np.eye(3)
     E, kn, kt = 10, 12, 7
     mu, lam = E / (2 * (1 + nu)), E * nu / ((1 + nu) * (1 - 2 * nu))
-    for sides, N, G, w, n in patches:
+    for sides, basis_data, w, n in patches:
         nodal = [C @ u[ids] for ids, C in sides]
-        H = [np.einsum("ai,qaj->qij", c, G) for c in nodal]
+        H = [np.einsum("ai,qaj->qij", c, G) for c, (_, G) in zip(nodal, basis_data)]
         if len(sides) == 1:
+            _, G = basis_data[0]
             if finite:
                 F = eye + H[0]
                 det = np.linalg.det(F)
@@ -74,7 +95,7 @@ def residual(u, patches, finite, project, nu=0.45):
             ids, C = sides[0]
             result[ids] += C.T @ force
         else:
-            gap = N @ (nodal[1] - nodal[0])
+            gap = basis_data[1][0] @ nodal[1] - basis_data[0][0] @ nodal[0]
             if finite:
                 F = eye + (H[0] + H[1]) / 2
                 left, _, right = np.linalg.svd(F)
@@ -87,10 +108,9 @@ def residual(u, patches, finite, project, nu=0.45):
             else:
                 axis, area = n, 1
             t = kt * gap + (kn - kt) * (gap * axis).sum(axis=1)[:, None] * axis
-            force = N.T @ ((w * area)[:, None] * t)
-            for sign, (ids, C) in zip((-1, 1), sides):
-                result[ids] += sign * C.T @ force
-    return result
+            for sign, (ids, C), (N, _) in zip((-1, 1), sides, basis_data):
+                result[ids] += sign * C.T @ (N.T @ ((w * area)[:, None] * t))
+    return result[:, :dim]
 
 
 @contextmanager
@@ -110,13 +130,18 @@ def exodus_arrays(path):
         yield db
 
 
-def read_solution(path, n, masters, step=-1):
+def read_solution(path, dim, masters, step=-1):
     with exodus_arrays(path) as db:
-        coord = np.stack([db["coord" + i][:] for i in "xyz"], axis=1)
+        coord = (
+            np.asarray(db["coord"][:]).T
+            if "coord" in db
+            else np.stack([db["coord" + i][:] for i in "xyz"[:dim]], axis=1)
+        )
+        coord = np.pad(coord, ((0, 0), (0, 3 - dim)))
         node = {}
         for block, grain in enumerate(db["eb_prop1"][:], 1):
             for idx in np.unique(db[f"connect{block}"][:]) - 1:
-                node[(grain, *np.rint(n * coord[idx]).astype(int))] = idx
+                node[(grain, *coord[idx])] = idx
         perm = [node[tuple(m)] for m in masters]
         names = [
             row.tobytes().split(b"\0")[0].decode() for row in db["name_nod_var"][:]
@@ -124,7 +149,7 @@ def read_solution(path, n, masters, step=-1):
         return np.stack(
             [
                 db[f"vals_nod_var{names.index(v) + 1}"][step][perm]
-                for v in ("ux", "uy", "uz")
+                for v in ("ux", "uy", "uz")[:dim]
             ],
             axis=1,
         )
@@ -152,17 +177,28 @@ def main():
     )
     parser.add_argument("--small", action="store_true")
     parser.add_argument("--unprojected", action="store_true")
+    parser.add_argument(
+        "--gold",
+        type=Path,
+        help="Displacement masters from the original HEX8 assembly.",
+    )
     args = parser.parse_args()
     base = args.directory
-    n, master, patches = geometry(base / "physical.dat")
+    dim, master, patches = geometry(base / "physical.dat")
     prefix = f"{args.prefix}_" if args.prefix else ""
-    u = read_solution(base / f"{args.prefix or 'elastic_out'}.e", n, master)
-    free = np.repeat((master[:, 1] != 0) & (master[:, 1] != n), 3)
+    u = read_solution(base / f"{args.prefix or 'elastic_out'}.e", dim, master)
+    right = master[:, 1] == 1
+    free = np.repeat((master[:, 1] != 0) & ~right, dim)
+    if args.gold:
+        expected = np.loadtxt(args.gold, delimiter=",", skiprows=1)
+        difference = np.linalg.norm(u - expected) / np.linalg.norm(expected)
+        print(f"Original HEX8 master displacement relative difference {difference:.3e}")
+        assert difference < 1e-9
     evaluate = lambda v: residual(
         v, patches, not args.small, not args.unprojected, args.nu
     ).ravel()
     final = evaluate(u)
-    reaction = np.linalg.norm(final.reshape(-1, 3)[master[:, 1] == n].sum(axis=0))
+    reaction = np.linalg.norm(final.reshape(-1, dim)[right].sum(axis=0))
     equilibrium = np.linalg.norm(final[free]) / reaction
     print(
         f"free residual / reaction {equilibrium:.3e}; right reaction norm {reaction:.12g}"
