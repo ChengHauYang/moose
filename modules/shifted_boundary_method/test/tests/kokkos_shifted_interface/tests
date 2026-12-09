@@ -2433,7 +2433,7 @@
       cli_args = 'Mesh/distort/x_function=x Mesh/distort/y_function=y Mesh/distort/z_function=z'
       expect_out = 'shares the affine HEX8 volume physical map of 16 of 16 elements'
       difference_tol = 1e-4
-      detail = 'when using an undistorted HEX8 mesh with a shared volume physical map, and'
+      detail = 'when using an undistorted HEX8 mesh with a shared volume physical map,'
       capabilities = kokkos
       compute_devices = cpu
     []
@@ -2443,8 +2443,16 @@
       cli_args = 'Mesh/distort/x_function=x Mesh/distort/y_function=y'
       expect_out = 'shares the affine QUAD4 volume physical map of 8 of 8 elements'
       difference_tol = 1e-4
-      detail = 'when using an undistorted QUAD4 mesh with a shared volume physical map.'
+      detail = 'when using an undistorted QUAD4 mesh with a shared volume physical map, and'
       capabilities = kokkos
+      compute_devices = cpu
+    []
+    [neml2_bulk_jacobian]
+      type = PetscJacobianTester
+      input = sczm_tl_fbar_2d_recovery_neml2.i
+      difference_tol = 1e-4
+      detail = 'when the bulk stress and its derivative are evaluated by NEML2.'
+      capabilities = 'kokkos & libtorch & neml2'
       compute_devices = cpu
     []
   []
