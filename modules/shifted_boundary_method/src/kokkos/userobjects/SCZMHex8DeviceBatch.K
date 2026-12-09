@@ -8,6 +8,7 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #include "SCZMHex8Batch.h"
+#include "KokkosNEML2Device.h"
 #include "KokkosCohesiveZoneModelTools.h"
 
 namespace SCZM
@@ -37,9 +38,11 @@ public:
       matrix("physical_hex8_k", b.entries)
   {
   }
+  std::string memoryDevice() const override;
+  bool project(const std::vector<Real> &, Real *&, std::size_t) override;
   bool evaluate(const std::vector<Real> &,
                 HexMaterial,
-                const std::vector<HexConstitutiveResponse> &,
+                HexConstitutiveResponse,
                 bool,
                 bool,
                 std::vector<Real> &,
@@ -49,21 +52,74 @@ private:
   Kokkos::View<HexWorkPoint *> points;
   Kokkos::View<HexBasis *> basis;
   Kokkos::View<unsigned *> master;
-  Kokkos::View<Real *> values, residual, matrix;
+  Kokkos::View<Real *> values, residual, matrix, phi;
+  void load(const std::vector<Real> & u);
 };
+
+std::string
+DeviceBatch::memoryDevice() const
+{
+#ifdef NEML2_ENABLED
+  return kokkosTorchDevice().str();
+#else
+  mooseError("Physical crystal integration requires NEML2.");
+#endif
+}
+void
+DeviceBatch::load(const std::vector<Real> & u)
+{
+  auto host = Kokkos::create_mirror_view(values);
+  std::copy(u.begin(), u.end(), host.data());
+  Kokkos::deep_copy(values, host);
+}
+
+bool
+DeviceBatch::project(const std::vector<Real> & u, Real *& input, std::size_t count)
+{
+  load(u);
+  if (phi.extent(0) != 9 * count)
+    Kokkos::resize(phi, 9 * count);
+  input = phi.data();
+  auto pts = points;
+  auto shapes = basis;
+  auto ids = master;
+  auto U = values;
+  auto F = phi;
+  unsigned invalid = 0;
+  Kokkos::parallel_reduce(
+      "physical_hex8_constitutive_input",
+      points.extent(0),
+      KOKKOS_LAMBDA(const unsigned q, unsigned & bad) {
+        const auto & p = pts(q);
+        if (p.cohesive)
+          return;
+        HexPointState state{};
+        state.finite = true;
+        state.gather(U.data(), ids.data() + p.first_master, shapes.data() + p.first_shape, p.width);
+        if (!state.initialize())
+        {
+          ++bad;
+          return;
+        }
+        for (unsigned i = 0; i < 3; ++i)
+          for (unsigned d = 0; d < 3; ++d)
+            F(9 * p.material_point + 3 * i + d) = state.alpha * state.f[i][d];
+      },
+      invalid);
+  return invalid == 0;
+}
 
 bool
 DeviceBatch::evaluate(const std::vector<Real> & u,
                       HexMaterial law,
-                      const std::vector<HexConstitutiveResponse> & cp,
+                      HexConstitutiveResponse cp,
                       bool r,
                       bool k,
                       std::vector<Real> & out_r,
                       std::vector<Real> & out_k)
 {
-  auto host = Kokkos::create_mirror_view(values);
-  std::copy(u.begin(), u.end(), host.data());
-  Kokkos::deep_copy(values, host);
+  if (!cp.p)
+    load(u);
   if (r)
     Kokkos::deep_copy(residual, 0.);
   if (k)
@@ -74,8 +130,7 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
   auto U = values;
   auto R = residual;
   auto K = matrix;
-  auto response = upload("physical_hex8_cp", cp);
-  const bool plastic = !cp.empty();
+
   unsigned invalid = 0;
   Kokkos::parallel_reduce(
       "physical_hex8_virtual_work",
@@ -92,24 +147,14 @@ DeviceBatch::evaluate(const std::vector<Real> & u,
         for (unsigned i = 0; i < 3; ++i)
           s.n[i] = pt.normal[i];
         const auto * b = &shapes(pt.first_shape);
-        for (unsigned m = 0; m < pt.width; ++m)
-          for (unsigned i = 0; i < 3; ++i)
-          {
-            const auto value = U(3 * ids(pt.first_master + m) + i);
-            s.gap[i] += value * b[m].value;
-            for (unsigned d = 0; d < 3; ++d)
-            {
-              s.f[i][d] += value * b[m].g[d];
-              s.m[i][d] += value * b[m].mean[d];
-            }
-          }
+        s.gather(U.data(), ids.data() + pt.first_master, b, pt.width);
         if (!s.initialize())
         {
           ++bad;
           return;
         }
-        if (plastic && !s.cohesive)
-          s.setResponse(&response(pt.material_point), k);
+        if (cp.p && !s.cohesive)
+          s.setResponse(cp, pt.material_point);
         if (s.cohesive && s.finite && law.kn != law.kt)
         {
           Moose::Kokkos::Real33 F, rot, stretch, inverse;

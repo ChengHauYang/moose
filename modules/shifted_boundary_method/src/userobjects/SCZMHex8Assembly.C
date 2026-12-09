@@ -40,8 +40,8 @@ SCZMHex8Assembly::validParams()
       "geometry", "Precomputed physical quadrature and grainwise Cartesian extension.");
   p.addRequiredParam<std::vector<NonlinearVariableName>>(
       "displacements", "Three Cartesian displacement components.");
-  p.addRequiredRangeCheckedParam<Real>("young_modulus", "young_modulus>0", "Young's modulus.");
-  p.addRequiredRangeCheckedParam<Real>(
+  p.addRangeCheckedParam<Real>("young_modulus", "young_modulus>0", "Young's modulus.");
+  p.addRangeCheckedParam<Real>(
       "poissons_ratio", "poissons_ratio>-1 & poissons_ratio<0.5", "Poisson's ratio.");
   p.addRequiredRangeCheckedParam<Real>(
       "normal_stiffness", "normal_stiffness>=0", "Normal cohesive spring stiffness.");
@@ -60,8 +60,9 @@ SCZMHex8Assembly::validParams()
   p.addParam<FileName>("crystal_model",
                        "NEML2 multiplicative crystal model deck or compiled artifact.");
   p.addParam<bool>("crystal_eager", true, "Use the eager NEML2 runtime for the crystal deck.");
-  p.addParam<std::string>(
-      "crystal_device", "cpu", "Torch device for the crystal constitutive batch.");
+  p.addParam<std::string>("crystal_device",
+                          "Torch device for the crystal constitutive batch. Defaults to the "
+                          "assembly execution device.");
   p.addParam<std::vector<RealVectorValue>>("grain_orientations",
                                            {},
                                            "Modified Rodrigues orientations ordered by grain ID "
@@ -83,11 +84,22 @@ SCZMHex8Assembly::SCZMHex8Assembly(const InputParameters & p)
     _older_time(declareRestartableData<Real>("previous_crystal_time", _fe_problem.timeOld()))
 {
   const auto & vars = getParam<std::vector<NonlinearVariableName>>("displacements");
-  if (vars.size() != 3)
+  if (std::set<NonlinearVariableName>(vars.begin(), vars.end()).size() != 3 || vars.size() != 3)
     paramError("displacements", "Expected three Cartesian components.");
   for (auto i : make_range(3u))
-    _variable[i] = _system.getVariable(0, vars[i]).number();
-  const auto e = getParam<Real>("young_modulus"), nu = getParam<Real>("poissons_ratio");
+  {
+    const auto & var = _system.getVariable(0, vars[i]);
+    if (var.feType().order != libMesh::FIRST || var.feType().family != libMesh::LAGRANGE ||
+        var.fieldType() != Moose::VarFieldType::VAR_FIELD_STANDARD)
+      paramError("displacements",
+                 "Expected scalar first-order Lagrange variables on master nodes.");
+    _variable[i] = var.number();
+  }
+  if (!isParamValid("crystal_model") &&
+      !(isParamValid("young_modulus") && isParamValid("poissons_ratio")))
+    paramError("young_modulus", "Specify both elastic constants or supply a crystal model.");
+  const auto e = isParamValid("crystal_model") ? 0. : getParam<Real>("young_modulus");
+  const auto nu = isParamValid("crystal_model") ? 0. : getParam<Real>("poissons_ratio");
   _law = {getParam<bool>("finite_strain"),
           e / (2 * (1 + nu)),
           e * nu / ((1 + nu) * (1 - 2 * nu)),
@@ -100,20 +112,24 @@ SCZMHex8Assembly::SCZMHex8Assembly(const InputParameters & p)
 void
 SCZMHex8Assembly::locateMasters()
 {
-  if (!_nodes.empty())
+  if (!_master_dofs.empty())
     return;
-  auto & mesh = _fe_problem.mesh().getMesh();
-  if (!mesh.is_serial())
-    mooseError("Physical HEX8 ownership currently requires a replicated master mesh.");
   using Key = std::pair<subdomain_id_type, std::array<unsigned, 3>>;
-  std::map<Key, const Node *> nodes;
-  for (const auto * el : mesh.active_element_ptr_range())
+  std::map<Key, std::size_t> ordinal;
+  for (auto i : index_range(_geometry.masters))
+    ordinal.emplace(Key{_geometry.masters[i].grain, _geometry.masters[i].vertex}, i);
+  // Each node owner publishes its three algebraic DOFs once. The patch owner may
+  // lie outside the default one-element ghost layer of some extension masters.
+  std::map<std::size_t, const Node *> owned;
+  for (const auto * el : _fe_problem.mesh().getMesh().active_element_ptr_range())
   {
     if (el->type() != libMesh::HEX8)
       mooseError("Expected a Cartesian HEX8 master mesh.");
     for (auto i : make_range(8u))
     {
       const auto * node = el->node_ptr(i);
+      if (node->processor_id() != processor_id())
+        continue;
       std::array<unsigned, 3> ij;
       for (auto d : make_range(3u))
       {
@@ -122,23 +138,34 @@ SCZMHex8Assembly::locateMasters()
         if (std::abs(x - ij[d]) > libMesh::TOLERANCE)
           mooseError("Master node outside Cartesian lattice.");
       }
-      const auto [it, inserted] = nodes.emplace(Key{el->subdomain_id(), ij}, node);
+      const auto pos = ordinal.find({el->subdomain_id(), ij});
+      if (pos == ordinal.end())
+        mooseError("A Cartesian master is missing from the quadrature geometry.");
+      const auto [it, inserted] = owned.emplace(pos->second, node);
       if (!inserted && it->second != node)
         mooseError("Duplicate master in one grain.");
     }
   }
-  if (nodes.size() != _geometry.masters.size())
-    mooseError("HEX8 master mesh and quadrature differ.");
+  std::vector<std::array<dof_id_type, 6>> records;
+  for (const auto & [index, node] : owned)
+    records.push_back({index,
+                       node->id(),
+                       processor_id(),
+                       node->dof_number(_system.number(), _variable[0], 0),
+                       node->dof_number(_system.number(), _variable[1], 0),
+                       node->dof_number(_system.number(), _variable[2], 0)});
+  comm().allgather(records);
+  if (records.size() != ordinal.size())
+    mooseError("Mesh and physical quadrature differ in master count.");
+  _owner.assign(ordinal.size(), libMesh::DofObject::invalid_processor_id);
+  _master_dofs.resize(ordinal.size());
   std::set<dof_id_type> unique;
-  for (const auto & m : _geometry.masters)
+  for (const auto & rec : records)
   {
-    const auto pos = nodes.find({m.grain, m.vertex});
-    if (pos == nodes.end())
-      mooseError("Missing Cartesian master for grain ", m.grain);
-    const auto * node = pos->second;
-    if (!unique.insert(node->id()).second)
-      mooseError("Physical grains must have independent traces.");
-    _nodes.push_back(node);
+    if (_owner[rec[0]] != libMesh::DofObject::invalid_processor_id || !unique.insert(rec[1]).second)
+      mooseError("Physical grains require distinct Cartesian masters.");
+    _owner[rec[0]] = rec[2];
+    _master_dofs[rec[0]] = {rec[3], rec[4], rec[5]};
   }
 }
 
@@ -154,8 +181,7 @@ SCZMHex8Assembly::augment(libMesh::SparsityPattern::Graph & graph,
   {
     std::vector<dof_id_type> ids;
     for (auto m : patch.masters)
-      for (auto var : _variable)
-        ids.push_back(_nodes[m]->dof_number(_system.number(), var, 0));
+      ids.insert(ids.end(), _master_dofs[m].begin(), _master_dofs[m].end());
     for (auto row : ids)
       if (first <= row && row < end)
       {
@@ -179,13 +205,19 @@ SCZMHex8Assembly::augment(libMesh::SparsityPattern::Graph & graph,
 void
 SCZMHex8Assembly::initialSetup()
 {
+  TIME_SECTION("preparePhysicalBatches", 3);
   locateMasters();
   const auto avg = getParam<bool>("volumetric_locking_correction");
   std::map<unsigned, unsigned> compact;
-  for (const auto & p : _geometry.patches)
+  for (auto & p : _geometry.patches)
   {
+    // Release setup data on each rank after packing its owned stencils. Sparsity
+    // setup still uses the master ordinals of all patches.
+    auto points = std::move(p.points);
+    auto shapes = std::move(p.shapes);
+    auto means = std::move(p.mean_gradient);
     // Each physical patch is integrated exactly once, including when its masters span ranks.
-    if (_nodes[p.masters.front()]->processor_id() != processor_id())
+    if (_owner[p.masters.front()] != processor_id())
       continue;
     auto & ids = _patch_dofs.emplace_back();
     SCZM::HexWorkPoint point{};
@@ -200,31 +232,40 @@ SCZMHex8Assembly::initialSetup()
     {
       const auto [it, inserted] = compact.emplace(m, compact.size());
       _batch.master.push_back(it->second);
-      for (auto var : _variable)
+      for (auto id : _master_dofs[m])
       {
-        const auto id = _nodes[m]->dof_number(_system.number(), var, 0);
         if (inserted)
           _indices.push_back(id);
         ids.push_back(id);
       }
     }
-    for (auto q : index_range(p.points))
+    for (auto q : index_range(points))
     {
       point.first_shape = _batch.basis.size();
-      point.weight = p.points[q].weight;
+      point.weight = points[q].weight;
       if (!point.cohesive)
         point.material_point = _batch.bulk_points++;
       _batch.points.push_back(point);
       for (auto m : index_range(p.masters))
       {
-        const auto & s = p.shapes[q * point.width + m];
-        const auto & mean = avg && !point.cohesive ? p.mean_gradient[m] : s.grad;
+        const auto & s = shapes[q * point.width + m];
+        const auto & mean = avg && !point.cohesive ? means[m] : s.grad;
         _batch.basis.push_back(
             {s.value, {s.grad[0], s.grad[1], s.grad[2]}, {mean[0], mean[1], mean[2]}});
       }
     }
     _batch.rows += ids.size();
     _batch.entries += ids.size() * ids.size();
+  }
+  if (getParam<bool>("use_kokkos"))
+  {
+#ifdef MOOSE_KOKKOS_ENABLED
+    _device = SCZM::makeHexDeviceBatch(_batch, _indices.size());
+    if (isParamValid("crystal_model"))
+      _memory_device = _device->memoryDevice();
+#else
+    paramError("use_kokkos", "This build has no Kokkos backend.");
+#endif
   }
   if (isParamValid("crystal_model"))
   {
@@ -241,10 +282,11 @@ SCZMHex8Assembly::initialSetup()
         for (auto d : make_range(3u))
           orientation.push_back(angles.empty() ? 0. : angles[point.grain - 1](d));
       }
-    _crystal = SCZM::makeHexCrystalPlasticity(getParam<FileName>("crystal_model"),
-                                              getParam<bool>("crystal_eager"),
-                                              getParam<std::string>("crystal_device"),
-                                              orientation);
+    _crystal = SCZM::makeHexCrystalPlasticity(
+        getParam<FileName>("crystal_model"),
+        getParam<bool>("crystal_eager"),
+        isParamValid("crystal_device") ? getParam<std::string>("crystal_device") : _memory_device,
+        orientation);
     if (_history.empty())
     {
       _history.resize(10 * _batch.bulk_points);
@@ -256,13 +298,11 @@ SCZMHex8Assembly::initialSetup()
     if (_history.size() != 10 * _batch.bulk_points || _older_history.size() != _history.size())
       mooseError("Physical crystal history requires the same reference partition on restart.");
   }
-  if (getParam<bool>("use_kokkos"))
+  if (_device)
   {
-#ifdef MOOSE_KOKKOS_ENABLED
-    _device = SCZM::makeHexDeviceBatch(_batch, _indices.size());
-#else
-    paramError("use_kokkos", "This build has no Kokkos backend.");
-#endif
+    decltype(_batch.points){}.swap(_batch.points);
+    decltype(_batch.basis){}.swap(_batch.basis);
+    decltype(_batch.master){}.swap(_batch.master);
   }
 }
 
@@ -284,21 +324,11 @@ SCZMHex8Assembly::evaluateHost(const std::vector<Real> & u,
     s.cohesive = pt.cohesive;
     std::copy_n(pt.normal, 3, s.n);
     const auto * basis = &_batch.basis[pt.first_shape];
-    for (auto m : make_range(pt.width))
-      for (auto i : make_range(3u))
-      {
-        const auto value = u[3 * _batch.master[pt.first_master + m] + i];
-        s.gap[i] += value * basis[m].value;
-        for (auto d : make_range(3u))
-        {
-          s.f[i][d] += value * basis[m].g[d];
-          s.m[i][d] += value * basis[m].mean[d];
-        }
-      }
+    s.gather(u.data(), _batch.master.data() + pt.first_master, basis, pt.width);
     if (!s.initialize())
       return false;
     if (_crystal && !pt.cohesive)
-      s.setResponse(&_response[pt.material_point], k);
+      s.setResponse(_response, pt.material_point);
     if (s.cohesive && s.finite && _law.kn != _law.kt)
     {
       RankTwoTensor F, R;
@@ -339,22 +369,25 @@ SCZMHex8Assembly::execute()
   const bool both = _fe_problem.currentlyComputingResidualAndJacobian();
   const bool r = both || !_jacobian, k = both || _jacobian;
   std::vector<Real> u, residual(r ? _batch.rows : 0), matrix(k ? _batch.entries : 0);
-  _system.currentSolution()->localize(u, _indices);
-  if (_crystal)
-    _crystal->evaluate(constitutiveInput(u),
-                       _history,
-                       _older_history,
-                       _t,
-                       _history_time,
-                       _older_time,
-                       k,
-                       &_response,
-                       nullptr);
-  bool valid = _device ? _device->evaluate(u, _law, _response, r, k, residual, matrix)
-                       : evaluateHost(u, r, k, residual, matrix);
+  {
+    TIME_SECTION("gatherMasterValues", 3);
+    _system.currentSolution()->localize(u, _indices);
+  }
+  if (_crystal && !evaluateCrystal(u, _t, k, nullptr))
+    return;
+  bool valid;
+  {
+    TIME_SECTION("integratePhysicalWork", 3);
+    valid = _device ? _device->evaluate(u, _law, _response, r, k, residual, matrix)
+                    : evaluateHost(u, r, k, residual, matrix);
+  }
   comm().min(valid);
   if (!valid)
-    mooseException("Nonpositive deformation determinant at a physical HEX8 quadrature point.");
+  {
+    rejectTrial("Nonpositive deformation determinant at a physical HEX8 quadrature point.");
+    return;
+  }
+  TIME_SECTION("insertMasterContributions", 3);
   auto & assembly = _fe_problem.assembly(0, _system.number());
   std::size_t row = 0, entry = 0;
   for (const auto & ids : _patch_dofs)
@@ -386,42 +419,41 @@ SCZMHex8Assembly::execute()
     _fe_problem.addCachedJacobian(0);
 }
 
-std::vector<Real>
+Real *
 SCZMHex8Assembly::constitutiveInput(const std::vector<Real> & u)
 {
-  std::vector<Real> phi(9 * _batch.bulk_points);
+  TIME_SECTION("physicalConstitutiveInput", 3);
+  Real * input = nullptr;
   bool valid = true;
-  for (const auto & pt : _batch.points)
-    if (!pt.cohesive)
-    {
-      SCZM::HexPointState state{};
-      state.finite = true;
-      for (auto a : make_range(pt.width))
+  if (_device)
+    valid = _device->project(u, input, _batch.bulk_points);
+  else
+  {
+    _phi.resize(9 * _batch.bulk_points);
+    input = _phi.data();
+    for (const auto & pt : _batch.points)
+      if (!pt.cohesive)
       {
-        const auto & b = _batch.basis[pt.first_shape + a];
-        for (auto i : make_range(3u))
+        SCZM::HexPointState state{};
+        state.finite = true;
+        state.gather(u.data(),
+                     _batch.master.data() + pt.first_master,
+                     _batch.basis.data() + pt.first_shape,
+                     pt.width);
+        if (!state.initialize())
         {
-          const Real v = u[3 * _batch.master[pt.first_master + a] + i];
-          for (auto d : make_range(3u))
-          {
-            state.f[i][d] += v * b.g[d];
-            state.m[i][d] += v * b.mean[d];
-          }
+          valid = false;
+          break;
         }
+        for (auto i : make_range(3u))
+          for (auto d : make_range(3u))
+            input[9 * pt.material_point + 3 * i + d] = state.alpha * state.f[i][d];
       }
-      if (!state.initialize())
-      {
-        valid = false;
-        break;
-      }
-      for (auto i : make_range(3u))
-        for (auto d : make_range(3u))
-          phi[9 * pt.material_point + 3 * i + d] = state.alpha * state.f[i][d];
-    }
+  }
   comm().min(valid);
   if (!valid)
     mooseException("Invalid physical deformation in the crystal batch.");
-  return phi;
+  return input;
 }
 
 void
@@ -433,17 +465,63 @@ SCZMHex8Assembly::timestepSetup()
     return;
   std::vector<Real> u, next;
   _system.solutionOld().localize(u, _indices);
-  _crystal->evaluate(constitutiveInput(u),
-                     _history,
-                     _older_history,
-                     _t_old,
-                     _history_time,
-                     _older_time,
-                     false,
-                     nullptr,
-                     &next);
+  evaluateCrystal(u, _t_old, false, &next);
   _older_history.swap(_history);
   _history.swap(next);
   _older_time = _history_time;
   _history_time = _t_old;
+}
+
+void
+SCZMHex8Assembly::rejectTrial(const std::string & reason)
+{
+  _console << reason << std::endl;
+  // PRE_KERNELS returns before element assembly. An empty residual from a rejected
+  // evaluation must never look like equilibrium to the nonlinear solver.
+  if (_fe_problem.computingNonlinearResid() && !_fe_problem.computingScalingResidual())
+    LibmeshPetscCall(SNESSetFunctionDomainError(_system.getSNES()));
+  else
+    _fe_problem.setFailNextNonlinearConvergenceCheck();
+}
+
+bool
+SCZMHex8Assembly::evaluateCrystal(const std::vector<Real> & u,
+                                  Real time,
+                                  bool jacobian,
+                                  std::vector<Real> * accepted)
+{
+  std::string error;
+  try
+  {
+    auto input = constitutiveInput(u);
+    TIME_SECTION("evaluateCrystalModel", 3);
+    _crystal->evaluate(input,
+                       _memory_device,
+                       _history,
+                       _older_history,
+                       time,
+                       _history_time,
+                       _older_time,
+                       jacobian,
+                       accepted ? nullptr : &_response,
+                       accepted);
+  }
+  catch (const MooseException & e)
+  {
+    error = e.what();
+  }
+  catch (const std::exception & e)
+  {
+    mooseError("Physical crystal model evaluation failed: ", e.what());
+  }
+  bool failed = !error.empty();
+  processor_id_type pid;
+  comm().maxloc(failed, pid);
+  if (!failed)
+    return true;
+  comm().broadcast(error, pid);
+  if (accepted)
+    mooseError("Cannot reconstruct an accepted physical crystal state: ", error);
+  rejectTrial(error);
+  return false;
 }

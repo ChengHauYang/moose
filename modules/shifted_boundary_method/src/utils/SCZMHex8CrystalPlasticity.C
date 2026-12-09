@@ -9,6 +9,9 @@
 
 #include "SCZMHex8CrystalPlasticity.h"
 #include "NEML2ModelHandle.h"
+#ifdef NEML2_ENABLED
+#include <c10/core/impl/VirtualGuardImpl.h>
+#endif
 
 namespace SCZM
 {
@@ -45,39 +48,47 @@ public:
       if (std::find(outputs.begin(), outputs.end(), name) == outputs.end())
         mooseError("Missing crystal model output ", name);
   }
-  void evaluate(const std::vector<Real> &,
+  void evaluate(Real *,
+                const std::string &,
                 const std::vector<Real> &,
                 const std::vector<Real> &,
                 Real,
                 Real,
                 Real,
                 bool,
-                std::vector<HexConstitutiveResponse> *,
+                HexConstitutiveResponse *,
                 std::vector<Real> *) override;
 
 private:
   std::unique_ptr<NEML2ModelHandle> model;
   at::TensorOptions opt;
-  at::Tensor angles;
+  at::Tensor angles, previous, previous2, P, A;
+  Real cached_time = std::numeric_limits<Real>::quiet_NaN();
 };
 
 void
-CrystalModel::evaluate(const std::vector<Real> & values,
+CrystalModel::evaluate(Real * values,
+                       const std::string & memory_device,
                        const std::vector<Real> & old,
                        const std::vector<Real> & older,
                        Real t,
                        Real t_old,
                        Real t_older,
                        bool jacobian,
-                       std::vector<HexConstitutiveResponse> * response,
+                       HexConstitutiveResponse * response,
                        std::vector<Real> * next_history)
 {
   const auto n = angles.size(0);
   if (!n)
     return;
-  const auto phi = at::tensor(values, opt).reshape({n, 3, 3});
-  const auto previous = at::tensor(old, opt).reshape({n, 10}),
-             previous2 = at::tensor(older, opt).reshape({n, 10});
+  const at::Device memory(memory_device);
+  const auto phi = at::from_blob(values, {n, 3, 3}, opt.device(memory)).to(model->device());
+  if (t_old != cached_time)
+  {
+    previous = at::tensor(old, opt).reshape({n, 10});
+    previous2 = at::tensor(older, opt).reshape({n, 10});
+    cached_time = t_old;
+  }
   std::map<std::string, at::Tensor> inputs = {
       {"orientation", angles},
       {"deformation_gradient", phi},
@@ -90,10 +101,19 @@ CrystalModel::evaluate(const std::vector<Real> & values,
       {"t~2", at::full({n}, t_older, opt)}};
   std::map<std::string, at::Tensor> out;
   neml2::aoti::VariablePairJacobian derivative;
-  if (jacobian)
-    std::tie(out, derivative) = model->jacobian(inputs);
-  else
-    out = model->value(inputs);
+  try
+  {
+    if (jacobian)
+      std::tie(out, derivative) = model->jacobian(inputs);
+    else
+      out = model->value(inputs);
+  }
+  catch (const neml2::aoti::Exception & e)
+  {
+    if (e.recoverable())
+      mooseException(e.what());
+    throw;
+  }
   const auto fp = libmesh_map_find(out, std::string("plastic_deformation_gradient"));
   if (next_history)
   {
@@ -107,8 +127,7 @@ CrystalModel::evaluate(const std::vector<Real> & values,
     return;
   const auto B = at::linalg_inv(fp), S = libmesh_map_find(out, std::string("neml2_stress"));
   const auto Fe = phi.matmul(B), pk2 = B.matmul(S).matmul(B.transpose(1, 2));
-  auto P = phi.matmul(pk2).cpu().contiguous();
-  at::Tensor A;
+  P = phi.matmul(pk2).to(memory).contiguous();
   if (jacobian)
   {
     auto d = [&](const std::string & key)
@@ -125,16 +144,15 @@ CrystalModel::evaluate(const std::vector<Real> & values,
          at::einsum("qim,qmnkl,qsn,qjs->qijkl", {phi, dB, S.transpose(1, 2), B}) +
          at::einsum("qim,qmnkl,qjn->qijkl", {Fe, d("neml2_stress"), B}) +
          at::einsum("qin,qjnkl->qijkl", {Fe.matmul(S), dB}))
-            .cpu()
+            .to(memory)
             .contiguous();
   }
-  response->resize(n);
-  for (auto q : make_range(static_cast<std::size_t>(n)))
-  {
-    std::memcpy((*response)[q].p, P.data_ptr<Real>() + 9 * q, 9 * sizeof(Real));
-    if (jacobian)
-      std::memcpy((*response)[q].a, A.data_ptr<Real>() + 81 * q, 81 * sizeof(Real));
-  }
+  // Kokkos borrows these contiguous output buffers through the following assembly.
+  // Torch and Kokkos can use separate execution streams on the same device.
+  if (!memory.is_cpu())
+    c10::impl::VirtualGuardImpl(memory.type()).getStream(memory).synchronize();
+  response->p = P.data_ptr<Real>();
+  response->a = jacobian ? A.data_ptr<Real>() : nullptr;
 }
 }
 #endif

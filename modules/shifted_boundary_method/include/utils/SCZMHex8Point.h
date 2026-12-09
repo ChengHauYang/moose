@@ -9,9 +9,6 @@
 
 #pragma once
 
-#include "MooseTypes.h"
-#include <cmath>
-
 #ifdef MOOSE_KOKKOS_SCOPE
 #include "KokkosHeader.h"
 #define SCZM_HEX_FN KOKKOS_INLINE_FUNCTION
@@ -19,8 +16,16 @@
 #define SCZM_HEX_FN inline
 #endif
 
+#include "MooseTypes.h"
+#include <cmath>
+
 namespace SCZM
 {
+#ifdef MOOSE_KOKKOS_SCOPE
+namespace hex_math = ::Kokkos;
+#else
+namespace hex_math = std;
+#endif
 /// Values and physical gradients after applying the grainwise extension matrix.
 struct HexBasis
 {
@@ -36,7 +41,8 @@ dot3(const Real * a, const Real * b)
 /// P and dP/dPhi at fixed accepted history, where Phi is the constitutive input.
 struct HexConstitutiveResponse
 {
-  Real p[3][3], a[3][3][3][3];
+  const Real * p = nullptr;
+  const Real * a = nullptr;
 };
 
 struct HexPointState
@@ -44,11 +50,27 @@ struct HexPointState
   Real f[3][3], m[3][3], invt[3][3], minvt[3][3], gap[3], n[3];
   Real mu, lambda, normal_stiffness, tangent_stiffness;
   bool finite, cohesive;
-  const HexConstitutiveResponse * cp;
+  HexConstitutiveResponse cp;
   Real alpha, pf, af[3][3], fa[3][3], faf;
   Real jm, jf, alpha2mu, f2, pressure, area, area_gradient[3][3];
   // Rotated reference normal and its derivative with respect to the raw midplane F.
   Real axis[3], daxis[3][3][3];
+
+  SCZM_HEX_FN void
+  gather(const Real * u, const unsigned * masters, const HexBasis * basis, unsigned width)
+  {
+    for (unsigned m = 0; m < width; ++m)
+      for (unsigned i = 0; i < 3; ++i)
+      {
+        const Real value = u[3 * masters[m] + i];
+        gap[i] += value * basis[m].value;
+        for (unsigned d = 0; d < 3; ++d)
+        {
+          f[i][d] += value * basis[m].g[d];
+          this->m[i][d] += value * basis[m].mean[d];
+        }
+      }
+  }
 
   SCZM_HEX_FN Real inverseTranspose(const Real a[3][3], Real it[3][3]) const
   {
@@ -85,7 +107,7 @@ struct HexPointState
       Real v[3];
       for (unsigned i = 0; i < 3; ++i)
         v[i] = dot3(invt[i], n);
-      const Real norm = std::sqrt(dot3(v, v));
+      const Real norm = hex_math::sqrt(dot3(v, v));
       area = jf * norm;
       for (unsigned i = 0; i < 3; ++i)
         for (unsigned j = 0; j < 3; ++j)
@@ -100,25 +122,26 @@ struct HexPointState
     jm = inverseTranspose(m, minvt);
     if (!(jm > 0))
       return false;
-    alpha = std::cbrt(jm / jf);
+    alpha = hex_math::cbrt(jm / jf);
     alpha2mu = mu * alpha * alpha;
     f2 = dot3(f[0], f[0]) + dot3(f[1], f[1]) + dot3(f[2], f[2]);
-    pressure = lambda * std::log(jm) - mu;
+    pressure = lambda * hex_math::log(jm) - mu;
     return true;
   }
   /// Contractions with the raw F are shared by all basis variations of Phi=alpha F.
-  SCZM_HEX_FN void setResponse(const HexConstitutiveResponse * response, bool jacobian)
+  SCZM_HEX_FN void setResponse(HexConstitutiveResponse response, std::size_t point)
   {
-    cp = response;
+    cp.p = response.p + 9 * point;
+    cp.a = response.a ? response.a + 81 * point : nullptr;
     for (unsigned i = 0; i < 3; ++i)
       for (unsigned d = 0; d < 3; ++d)
       {
-        pf += cp->p[i][d] * f[i][d];
-        if (jacobian)
+        pf += cp.p[3 * i + d] * f[i][d];
+        if (cp.a)
           for (unsigned j = 0; j < 3; ++j)
             for (unsigned e = 0; e < 3; ++e)
             {
-              const auto a = cp->a[i][d][j][e];
+              const auto a = cp.a[((3 * i + d) * 3 + j) * 3 + e];
               af[i][d] += a * f[j][e];
               fa[j][e] += f[i][d] * a;
               faf += f[i][d] * a * f[j][e];
@@ -144,8 +167,8 @@ struct HexPointState
              (lambda + 2 * mu / 3) * (m[0][0] + m[1][1] + m[2][2]) * w.mean[i];
     }
     const auto mw = dot3(minvt[i], w.mean);
-    if (cp)
-      return alpha * (dot3(cp->p[i], w.g) + pf * (mw - dot3(invt[i], w.g)) / 3);
+    if (cp.p)
+      return alpha * (dot3(cp.p + 3 * i, w.g) + pf * (mw - dot3(invt[i], w.g)) / 3);
     return alpha2mu * (dot3(f[i], w.g) + f2 * (mw - dot3(invt[i], w.g)) / 3) + pressure * mw;
   }
 
@@ -170,14 +193,14 @@ struct HexPointState
     const Real lw = (mw - dot3(invt[i], w.g)) / 3, lv = (mv - dot3(invt[j], v.g)) / 3;
     const Real d2m = -dot3(minvt[j], w.mean) * dot3(minvt[i], v.mean);
     const Real d2f = -dot3(invt[j], w.g) * dot3(invt[i], v.g);
-    if (cp)
+    if (cp.p)
     {
       Real local = 0;
       for (unsigned d = 0; d < 3; ++d)
-        local += w.g[d] * dot3(cp->a[i][d][j], v.g);
+        local += w.g[d] * dot3(cp.a + ((3 * i + d) * 3 + j) * 3, v.g);
       return alpha * alpha *
                  (local + lw * dot3(fa[j], v.g) + lv * dot3(af[i], w.g) + lw * lv * faf) +
-             alpha * (lv * dot3(cp->p[i], w.g) + lw * dot3(cp->p[j], v.g) +
+             alpha * (lv * dot3(cp.p + 3 * i, w.g) + lw * dot3(cp.p + 3 * j, v.g) +
                       (lw * lv + (d2m - d2f) / 3) * pf);
     }
     return alpha2mu * (mixed + 2 * lv * dot3(f[i], w.g) + 2 * lw * dot3(f[j], v.g) +

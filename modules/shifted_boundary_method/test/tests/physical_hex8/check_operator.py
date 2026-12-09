@@ -1,6 +1,7 @@
 """Check the three-grain HEX8 master residual and loaded tangent against physical virtual work."""
 
 import argparse
+from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
 import re
@@ -36,10 +37,10 @@ def geometry(path):
     return n, master, patches
 
 
-def residual(u, patches, finite, project):
+def residual(u, patches, finite, project, nu=0.45):
     result = np.zeros_like(u)
     eye = np.eye(3)
-    E, nu, kn, kt = 10, 0.45, 12, 7
+    E, kn, kt = 10, 12, 7
     mu, lam = E / (2 * (1 + nu)), E * nu / ((1 + nu) * (1 - 2 * nu))
     for sides, N, G, w, n in patches:
         nodal = [C @ u[ids] for ids, C in sides]
@@ -92,7 +93,8 @@ def residual(u, patches, finite, project):
     return result
 
 
-def read_solution(path, n, masters, step=-1):
+@contextmanager
+def exodus_arrays(path):
     # Exodus classic and Exodus/HDF5 store identical connectivity and nodal variable arrays.
     with path.open("rb") as f:
         hdf = f.read(4) == b"\x89HDF"
@@ -105,6 +107,11 @@ def read_solution(path, n, masters, step=-1):
         source = netcdf_file(path, "r", mmap=False)
         db = source.variables
     with source:
+        yield db
+
+
+def read_solution(path, n, masters, step=-1):
+    with exodus_arrays(path) as db:
         coord = np.stack([db["coord" + i][:] for i in "xyz"], axis=1)
         node = {}
         for block, grain in enumerate(db["eb_prop1"][:], 1):
@@ -133,6 +140,12 @@ def blocks(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--nu", type=float, default=0.45)
+    parser.add_argument(
+        "--last-step",
+        action="store_true",
+        help="Check the final loaded Newton step of a ramp.",
+    )
     parser.add_argument("--small", action="store_true")
     parser.add_argument("--unprojected", action="store_true")
     args = parser.parse_args()
@@ -141,7 +154,7 @@ def main():
     u = read_solution(base / "elastic_out.e", n, master)
     free = np.repeat((master[:, 1] != 0) & (master[:, 1] != n), 3)
     evaluate = lambda v: residual(
-        v, patches, not args.small, not args.unprojected
+        v, patches, not args.small, not args.unprojected, args.nu
     ).ravel()
     final = evaluate(u)
     reaction = np.linalg.norm(final.reshape(-1, 3)[master[:, 1] == n].sum(axis=0))
@@ -161,11 +174,14 @@ def main():
     assert len(np.unique(ids)) == len(ids)
     # Small strain converges in one Newton step. Its tangent is independent of displacement.
     iteration = min(1, len(blocks(base / "tangents.m")) - 1)
+    matrix_iteration = iteration
+    if args.last_step:
+        iteration, matrix_iteration = -2, -1
     v = u.copy()
     v.flat[np.flatnonzero(free)] = states[iteration][ids]
     rp = evaluate(v)[free]
     rn = blocks(base / "residual.m")[iteration][ids]
-    row, col, entry = blocks(base / "tangents.m")[iteration].T
+    row, col, entry = blocks(base / "tangents.m")[matrix_iteration].T
     matrix = (
         coo_matrix(
             (entry, (row.astype(int) - 1, col.astype(int) - 1)), shape=(u.size, u.size)

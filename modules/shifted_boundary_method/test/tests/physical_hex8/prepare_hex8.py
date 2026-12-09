@@ -72,6 +72,8 @@ def polygon_rule(vertices, q, w):
 def polytope(ij, n, planes):
     """Build bounded reference faces, with each physical plane clipped to this cell."""
     v = (ij + CORNERS) / n
+    if any(np.all(v @ normal >= c) for normal, c in planes):
+        return []
     # Each half-space contributes at most one face. Construct physical plane sections
     # from intersections with the cube edges before clipping them by the other planes.
     edges = [
@@ -92,6 +94,8 @@ def polytope(ij, n, planes):
         )
     ]
     for k, (normal, c) in enumerate(planes):
+        # A cut coincident with a cube face has one physical owner and one face.
+        faces = [(face, tag) for face, tag in faces if not np.all(face @ normal == c)]
         points = []
         for a, b in edges:
             da, db = normal @ a - c, normal @ b - c

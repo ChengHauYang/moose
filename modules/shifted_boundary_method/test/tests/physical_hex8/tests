@@ -1,9 +1,8 @@
 [Tests]
   design = SCZMHex8Assembly.md
-  mesh_mode = REPLICATED
   [geometry]
     type = RunCommand
-    command = 'python3 prepare_hex8.py .'
+    command = 'python3 prepare_hex8.py physical_rule'
     required_python_packages = numpy
     requirement = 'The three-grain reference quadrature shall conserve each physical volume and interface area through the triple junction.'
   []
@@ -12,7 +11,7 @@
     input = elastic.i
     prereq = geometry
     compute_devices = cpu
-    cli_args = 'Outputs/exodus=false'
+    cli_args = 'master_mesh=physical_rule/masters.msh geometry=physical_rule/physical.dat Outputs/exodus=false'
     run_sim = true
     requirement = 'The loaded physical HEX8 tangent shall differentiate projected bulk work and the rotated anisotropic cohesive law on independent Cartesian masters.'
   []
@@ -21,9 +20,43 @@
     input = elastic.i
     prereq = geometry
     capabilities = kokkos
-    cli_args = 'device=true Outputs/exodus=false'
+    cli_args = 'master_mesh=physical_rule/masters.msh geometry=physical_rule/physical.dat device=true Outputs/exodus=false'
     compute_devices = 'cpu cuda'
     run_sim = true
     requirement = 'The Kokkos physical HEX8 tangent shall match perturbations of the finite-strain residual with physical grain-cell averaging.'
+  []
+  [inverted_trial]
+    type = RunApp
+    prereq = geometry
+    input = elastic.i
+    compute_devices = cpu
+    cli_args = 'master_mesh=physical_rule/masters.msh geometry=physical_rule/physical.dat BCs/rx/function=-2 Outputs/exodus=false'
+    expect_exit_code = 1
+    expect_out = 'Nonpositive deformation determinant at a physical HEX8 quadrature point'
+    absent_out = 'Solve Converged!'
+    requirement = 'An inverted physical trial shall report a nonlinear domain failure and shall never be accepted as a zero residual equilibrium.'
+  []
+  [crystal_geometry]
+    type = RunCommand
+    command = 'python3 prepare_hex8.py crystal_rule --order 2'
+    required_python_packages = numpy
+    requirement = 'The physical crystal history benchmark shall initialize quadrature on each grain-cell intersection of a three-grain Cartesian mesh.'
+  []
+  [crystal_steps]
+    type = RunApp
+    prereq = crystal_geometry
+    capabilities = 'libtorch & neml2 & kokkos'
+    input = crystal.i
+    cli_args = 'geometry=crystal_rule/physical.dat master_mesh=crystal_rule/masters.msh device=true Outputs/file_base=crystal_rule/crystal_out -snes_monitor_solution ascii:crystal_rule/iterates.m:ascii_matlab -snes_monitor_residual ascii:crystal_rule/residual.m:ascii_matlab -ksp_view_mat ascii:crystal_rule/tangents.m:ascii_matlab'
+    compute_devices = 'cpu cuda'
+    requirement = 'The physical HEX8 formulation shall solve two finite-strain multislip increments on grainwise independent master degrees of freedom.'
+  []
+  [crystal_history_tangent]
+    type = RunCommand
+    prereq = crystal_steps
+    capabilities = 'libtorch & neml2 & kokkos'
+    command = 'python3 check_crystal.py crystal_rule --model multislip.i'
+    required_python_packages = 'numpy scipy neml2 torch'
+    requirement = 'Independent replay of accepted physical quadrature histories shall reproduce the nominal virtual work and the loaded algorithmic directional derivative.'
   []
 []

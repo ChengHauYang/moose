@@ -1,4 +1,4 @@
-"""Replay the two accepted HEX8 crystal steps in Python and differentiate the loaded residual."""
+"""Replay accepted HEX8 crystal steps in Python and differentiate the loaded residual."""
 
 import argparse
 from pathlib import Path
@@ -6,10 +6,10 @@ import numpy as np
 from scipy.sparse import coo_matrix
 import neml2
 import torch
-from check_operator import blocks, geometry, read_solution
+from check_operator import blocks, geometry, read_solution, exodus_arrays
 
 
-def evaluate(u, old, older, step, model, patches, master, project):
+def evaluate(u, old, older, times, model, patches, master, project):
     eye = np.eye(3)
     bulk = []
     phi = []
@@ -50,9 +50,9 @@ def evaluate(u, old, older, step, model, patches, master, project):
     state = {
         "deformation_gradient": x,
         "orientation": torch.from_numpy(np.concatenate(angles)),
-        "t": torch.full((nq,), step * 0.01),
-        "t~1": torch.full((nq,), (step - 1) * 0.01),
-        "t~2": torch.full((nq,), max(0, step - 2) * 0.01),
+        "t": torch.full((nq,), times[0]),
+        "t~1": torch.full((nq,), times[1]),
+        "t~2": torch.full((nq,), times[2]),
     }
     for lag, hist in enumerate((old, older), 1):
         if hist is None:
@@ -85,12 +85,13 @@ def evaluate(u, old, older, step, model, patches, master, project):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("directory", type=Path)
+    p.add_argument("--model", type=Path)
     p.add_argument("--unprojected", action="store_true")
     args = p.parse_args()
     base = args.directory
     torch.set_default_dtype(torch.float64)
     torch.set_num_threads(1)
-    model = neml2.load_input(str(base / "multislip.i")).get_model(
+    model = neml2.load_input(str(args.model or base / "multislip.i")).get_model(
         "model_with_pk2_stress"
     )
     n, masters, patches = geometry(base / "physical.dat")
@@ -98,12 +99,16 @@ def main():
     right = masters[:, 1] == n
     free = np.repeat(~(left | right), 3)
     history = [None, None]
-    for step in (1, 2):
+    with exodus_arrays(base / "crystal_out.e") as db:
+        accepted_times = np.array(db["time_whole"][:])
+    assert len(accepted_times) >= 3 and np.all(np.diff(accepted_times) > 0)
+    for step in range(1, len(accepted_times)):
+        times = accepted_times[[step, step - 1, max(0, step - 2)]]
         u = read_solution(base / "crystal_out.e", n, masters, step)
 
         def virtual_work(v):
             return evaluate(
-                v, *history, step, model, patches, masters, not args.unprojected
+                v, *history, times, model, patches, masters, not args.unprojected
             )
 
         r, new = virtual_work(u)
@@ -114,7 +119,7 @@ def main():
             f"step {step}: equilibrium / reaction {error:.3e}, max hardening {hardening:.6g}"
         )
         assert error < 1e-8 and hardening > 0
-        if step == 2:
+        if step == len(accepted_times) - 1:
             it = blocks(base / "iterates.m")
             rn = blocks(base / "residual.m")[-2]
             matches = np.isclose(

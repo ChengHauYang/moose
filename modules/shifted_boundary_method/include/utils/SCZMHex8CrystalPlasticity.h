@@ -19,14 +19,15 @@ class HexCrystalPlasticity
 {
 public:
   virtual ~HexCrystalPlasticity() = default;
-  virtual void evaluate(const std::vector<Real> & phi,
+  virtual void evaluate(Real * phi,
+                        const std::string & memory_device,
                         const std::vector<Real> & old,
                         const std::vector<Real> & older,
                         Real t,
                         Real t_old,
                         Real t_older,
                         bool jacobian,
-                        std::vector<HexConstitutiveResponse> * response,
+                        HexConstitutiveResponse * response,
                         std::vector<Real> * next_history) = 0;
 };
 std::unique_ptr<HexCrystalPlasticity>

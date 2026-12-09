@@ -7,7 +7,6 @@ device = false
 [Mesh]
   type = FileMesh
   file = ${master_mesh}
-  parallel_type = REPLICATED
 []
 [Variables]
   [ux]
@@ -36,22 +35,22 @@ device = false
 []
 [BCs]
   [lx]
-    type = DirichletBC
+    type = FunctionDirichletBC
     variable = ux
     boundary = 14
-    value = 0
+    function = 0
   []
   [ly]
-    type = DirichletBC
+    type = FunctionDirichletBC
     variable = uy
     boundary = 14
-    value = 0
+    function = 0
   []
   [lz]
-    type = DirichletBC
+    type = FunctionDirichletBC
     variable = uz
     boundary = 14
-    value = 0
+    function = 0
   []
   [rx]
     type = FunctionDirichletBC

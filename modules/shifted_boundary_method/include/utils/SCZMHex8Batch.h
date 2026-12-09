@@ -42,9 +42,11 @@ class HexDeviceBatch
 {
 public:
   virtual ~HexDeviceBatch() = default;
+  virtual std::string memoryDevice() const = 0;
+  virtual bool project(const std::vector<Real> & u, Real *& input, std::size_t count) = 0;
   virtual bool evaluate(const std::vector<Real> & u,
                         HexMaterial material,
-                        const std::vector<HexConstitutiveResponse> & cp,
+                        HexConstitutiveResponse cp,
                         bool residual,
                         bool tangent,
                         std::vector<Real> & r,
