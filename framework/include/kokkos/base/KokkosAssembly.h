@@ -300,13 +300,14 @@ public:
     return _is_vector_fe_type[fe_type];
   }
   /**
-   * Get whether a subdomain is certified as affine Cartesian HEX8
+   * Get whether all elements of a subdomain share one affine volume physical map, which holds for
+   * uniform axis-aligned QUAD4 (2D) or HEX8 (3D) elements in Cartesian coordinates
    * @param subdomain The contiguous subdomain ID
-   * @returns Whether the subdomain is certified as affine Cartesian HEX8
+   * @returns Whether the subdomain shares an affine volume physical map
    */
-  KOKKOS_FUNCTION bool isAffineHex8Subdomain(ContiguousSubdomainID subdomain) const
+  KOKKOS_FUNCTION bool hasSharedAffinePhysicalMap(ContiguousSubdomainID subdomain) const
   {
-    return _subdomain_affine_hex8.size() && _subdomain_affine_hex8[subdomain];
+    return _subdomain_affine.size() && _subdomain_affine[subdomain];
   }
   /**
    * Get the shared affine inverse Jacobian for a certified subdomain
@@ -330,7 +331,7 @@ public:
    */
   KOKKOS_FUNCTION Real33 getJacobian(ElementInfo info, unsigned int qp) const
   {
-    if (isAffineHex8Subdomain(info.subdomain))
+    if (hasSharedAffinePhysicalMap(info.subdomain))
       return _affine_inv_jacobian[info.subdomain];
 
     return _jacobian[info.subdomain][getQpOffset(info) + qp];
@@ -343,7 +344,7 @@ public:
    */
   KOKKOS_FUNCTION Real getJxW(ElementInfo info, unsigned int qp) const
   {
-    if (isAffineHex8Subdomain(info.subdomain))
+    if (hasSharedAffinePhysicalMap(info.subdomain))
       return _affine_jxw[info.subdomain][qp];
 
     return _jxw[info.subdomain][getQpOffset(info) + qp];
@@ -361,7 +362,7 @@ public:
    */
   KOKKOS_FUNCTION Real3 getQPoint(ElementInfo info, unsigned int qp) const
   {
-    if (isAffineHex8Subdomain(info.subdomain))
+    if (hasSharedAffinePhysicalMap(info.subdomain))
       return kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info.id, 0)) +
              _affine_qp_offset[info.subdomain][qp];
 
@@ -425,9 +426,9 @@ private:
    */
   void initQuadrature();
   /**
-   * Certify subdomains eligible for shared affine Cartesian HEX8 volume geometry
+   * Certify subdomains whose elements share one affine volume physical map
    */
-  void certifyAffineHex8Subdomains();
+  void certifyAffineSubdomains();
   /**
    * Initialize shape data
    */
@@ -553,10 +554,10 @@ private:
   Array<Array<Real3>> _xyz;
   ///@}
   /**
-   * Certified affine Cartesian HEX8 shared volume physical map data
+   * Shared volume physical map data of certified uniform Cartesian QUAD4 or HEX8 subdomains
    */
   ///@{
-  Array<bool> _subdomain_affine_hex8;
+  Array<bool> _subdomain_affine;
   Array<Real33> _affine_inv_jacobian;
   Array<Array<Real>> _affine_jxw;
   Array<Array<Real3>> _affine_qp_offset;
@@ -600,7 +601,7 @@ Assembly::computePhysicalMap(const ElementInfo info,
   auto eid = info.id;
   auto elem_type = info.type;
 
-  if (isAffineHex8Subdomain(sid))
+  if (hasSharedAffinePhysicalMap(sid))
   {
     if (jacobian)
       *jacobian = getAffineJacobian(sid);

@@ -67,7 +67,7 @@ Assembly::init()
   // Initialize quadrature and shape data
 
   initQuadrature();
-  certifyAffineHex8Subdomains();
+  certifyAffineSubdomains();
   initShape();
   cachePhysicalMap();
 }
@@ -302,15 +302,16 @@ Assembly::initQuadrature()
 }
 
 void
-Assembly::certifyAffineHex8Subdomains()
+Assembly::certifyAffineSubdomains()
 {
   // The certificate belongs to the mesh and quadrature of this assembly initialization.
-  _subdomain_affine_hex8.destroy();
+  _subdomain_affine.destroy();
   _affine_inv_jacobian.destroy();
   _affine_jxw.destroy();
   _affine_qp_offset.destroy();
 
-  if (_dimension != 3 || _problem.haveDisplaced() || _problem.adaptivity().isOn())
+  if ((_dimension != 2 && _dimension != 3) || _problem.haveDisplaced() ||
+      _problem.adaptivity().isOn())
     return;
 
   // Allow roundoff in coordinate differences and box extents, scaled separately on each axis.
@@ -321,11 +322,18 @@ Assembly::certifyAffineHex8Subdomains()
   // 1e3. Meshes farther from the origin relative to their element size are not certified and keep
   // the per-point map.
   constexpr Real rel_tol = libMesh::TOLERANCE * libMesh::TOLERANCE;
-  const auto & ref_hex8 = libMesh::ReferenceElem::get(libMesh::HEX8);
-  std::array<Point, 8> ref_offsets;
+  const unsigned int dim = _dimension;
+  const auto elem_type = dim == 2 ? libMesh::QUAD4 : libMesh::HEX8;
+  // QUAD4 and HEX8 share the vertex numbering of the bottom face, so nodes 1, 3 and 4 lie on the
+  // reference x, y and z axes through node 0.
+  constexpr std::array<unsigned int, 3> axis_nodes = {1, 3, 4};
+  const auto & ref_elem = libMesh::ReferenceElem::get(elem_type);
+  // Offsets from node 0 in units of the element extents. Components beyond the mesh dimension
+  // stay zero: a 2D element must keep the out-of-plane coordinate of node 0.
+  std::vector<Point> ref_offsets(ref_elem.n_vertices());
   for (const auto n : index_range(ref_offsets))
-    for (const auto d : make_range(3))
-      ref_offsets[n](d) = 0.5 * (ref_hex8.point(n)(d) + 1.0);
+    for (const auto d : make_range(dim))
+      ref_offsets[n](d) = 0.5 * (ref_elem.point(n)(d) + 1.0);
 
   const auto num_subdomains = kokkosMesh().getNumSubdomains();
   std::vector<int> eligible(num_subdomains, 0);
@@ -343,36 +351,43 @@ Assembly::certifyAffineHex8Subdomains()
     if (!eligible[sid])
       return;
 
-    if (elem->type() != libMesh::HEX8 || elem->p_level() != 0 ||
+    if (elem->type() != elem_type || elem->p_level() != 0 ||
         elem->mapping_type() != libMesh::LAGRANGE_MAP)
     {
       eligible[sid] = 0;
       return;
     }
 
+    // Extents beyond the mesh dimension stay zero.
     const auto & origin = elem->point(0);
-    const Point h(elem->point(1)(0) - origin(0),
-                  elem->point(3)(1) - origin(1),
-                  elem->point(4)(2) - origin(2));
-    const Real h_max = std::max({h(0), h(1), h(2)});
-    const Real h_min = std::min({h(0), h(1), h(2)});
-    if (!(h(0) > 0 && h(1) > 0 && h(2) > 0) || !std::isfinite(h_max) || h_min <= rel_tol * h_max)
+    Point h;
+    for (const auto d : make_range(dim))
+      h(d) = elem->point(axis_nodes[d])(d) - origin(d);
+    Real h_max = 0;
+    Real h_min = std::numeric_limits<Real>::max();
+    for (const auto d : make_range(dim))
+    {
+      h_max = std::max(h_max, h(d));
+      h_min = std::min(h_min, h(d));
+    }
+    if (!(h_min > 0) || !std::isfinite(h_max) || h_min <= rel_tol * h_max)
     {
       eligible[sid] = 0;
       return;
     }
 
-    // Match the oriented reference vertices, including the cross-axis coordinates.
+    // Match the oriented reference vertices, including the cross-axis coordinates. Coordinates
+    // beyond the mesh dimension have no extent of their own and are compared against h_max.
     for (const auto n : index_range(ref_offsets))
       for (const auto d : make_range(3))
         if (!(std::abs((elem->point(n)(d) - origin(d)) - ref_offsets[n](d) * h(d)) <=
-              rel_tol * h(d)))
+              rel_tol * (d < dim ? h(d) : h_max)))
         {
           eligible[sid] = 0;
           return;
         }
 
-    for (const auto d : make_range(3))
+    for (const auto d : make_range(dim))
     {
       const auto index = 3 * sid + d;
       min_extent[index] = std::min(min_extent[index], h(d));
@@ -433,28 +448,29 @@ Assembly::certifyAffineHex8Subdomains()
 
     const auto offset = 3 * sid;
     const Point h(max_extent[offset], max_extent[offset + 1], max_extent[offset + 2]);
-    if (h(0) - min_extent[offset] > rel_tol * h(0) ||
-        h(1) - min_extent[offset + 1] > rel_tol * h(1) ||
-        h(2) - min_extent[offset + 2] > rel_tol * h(2))
-      continue;
-
-    const Real det_j = (0.5 * h(0)) * (0.5 * h(1)) * (0.5 * h(2));
-    if (!(det_j > 0) || !std::isfinite(det_j) || !std::isfinite(2 / std::min({h(0), h(1), h(2)})))
-      continue;
-
-    if (!_subdomain_affine_hex8.size())
+    bool uniform = true;
+    Real det_j = 1;
+    Real33 inv_j(0.0);
+    for (const auto d : make_range(dim))
     {
-      _subdomain_affine_hex8.create(num_subdomains);
-      _subdomain_affine_hex8 = false;
+      uniform &= h(d) - min_extent[offset + d] <= rel_tol * h(d);
+      det_j *= 0.5 * h(d);
+      inv_j(d, d) = 2 / h(d);
+      uniform &= std::isfinite(inv_j(d, d));
+    }
+    if (!uniform || !(det_j > 0) || !std::isfinite(det_j))
+      continue;
+
+    if (!_subdomain_affine.size())
+    {
+      _subdomain_affine.create(num_subdomains);
+      _subdomain_affine = false;
       _affine_inv_jacobian.create(num_subdomains);
       _affine_jxw.create(num_subdomains);
       _affine_qp_offset.create(num_subdomains);
     }
 
-    _subdomain_affine_hex8[sid] = true;
-    Real33 inv_j(0.0);
-    for (const auto d : make_range(3))
-      inv_j(d, d) = 2 / h(d);
+    _subdomain_affine[sid] = true;
     _affine_inv_jacobian[sid] = inv_j;
 
     const auto & weights = _weights(sid, elem_type_id);
@@ -465,6 +481,7 @@ Assembly::certifyAffineHex8Subdomains()
     {
       _affine_jxw[sid][qp] = det_j * weights[qp];
       const auto & xi = points[qp];
+      // h is zero beyond the mesh dimension, so those offsets vanish.
       _affine_qp_offset[sid][qp] =
           Real3(0.5 * (xi(0) + 1.0) * h(0), 0.5 * (xi(1) + 1.0) * h(1), 0.5 * (xi(2) + 1.0) * h(2));
     }
@@ -474,12 +491,13 @@ Assembly::certifyAffineHex8Subdomains()
 
   _problem.comm().sum(counts);
   if (counts[0])
-    _problem.console() << "Kokkos assembly shares the affine HEX8 volume physical map of "
-                       << counts[0] << " of " << counts[1] << " elements." << std::endl;
+    _problem.console() << "Kokkos assembly shares the affine " << (dim == 2 ? "QUAD4" : "HEX8")
+                       << " volume physical map of " << counts[0] << " of " << counts[1]
+                       << " elements." << std::endl;
 
-  if (_subdomain_affine_hex8.size())
+  if (_subdomain_affine.size())
   {
-    _subdomain_affine_hex8.copyToDevice();
+    _subdomain_affine.copyToDevice();
     _affine_inv_jacobian.copyToDevice();
     _affine_jxw.copyToDeviceNested();
     _affine_qp_offset.copyToDeviceNested();
@@ -848,7 +866,7 @@ Assembly::cachePhysicalMap()
   for (auto subdomain : _mesh.meshSubdomains())
   {
     auto sid = kokkosMesh().getContiguousSubdomainID(subdomain);
-    if (isAffineHex8Subdomain(sid))
+    if (hasSharedAffinePhysicalMap(sid))
       continue;
 
     const auto n_qps = _n_subdomain_qps[sid];
@@ -874,7 +892,7 @@ KOKKOS_FUNCTION void
 Assembly::operator()(const ThreadID tid) const
 {
   auto info = kokkosMesh().getElementInfo(tid);
-  if (isAffineHex8Subdomain(info.subdomain))
+  if (hasSharedAffinePhysicalMap(info.subdomain))
     return;
 
   const auto offset = getQpOffset(info);

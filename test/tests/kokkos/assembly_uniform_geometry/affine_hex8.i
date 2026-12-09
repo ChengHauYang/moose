@@ -3,7 +3,8 @@
 # inverse Jacobian (gradients), JxW (all integrals and the elemental projection), and the physical
 # quadrature points (conductivity, body force, projected function) of the Kokkos assembly.
 # The mesh is an offset, anisotropic box of uniform HEX8 elements, which is eligible for the
-# shared affine geometry. The tests modify this mesh through cli_args to make it ineligible.
+# shared affine geometry. The tests modify this mesh through cli_args to make it two-dimensional
+# (uniform QUAD4, also eligible) or ineligible.
 
 [Mesh]
   [gen]

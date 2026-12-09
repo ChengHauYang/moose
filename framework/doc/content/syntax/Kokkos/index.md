@@ -490,7 +490,7 @@ It is primarily used to protect inlined GPU functions with the `KOKKOS_FUNCTION`
 
 ## Shared Volume Geometry
 
-During Kokkos assembly initialization, each static Cartesian HEX8 block is checked for uniform, axis-aligned elements with a compatible reference quadrature rule.
+During Kokkos assembly initialization, each static Cartesian block of QUAD4 (2D) or HEX8 (3D) elements is checked for uniform, axis-aligned elements with a compatible reference quadrature rule.
 Certification tests the coordinates of the oriented nodes and uses element extents from across MPI ranks.
 Imported meshes and voxel domains can qualify regardless of element numbering or exterior shape.
 

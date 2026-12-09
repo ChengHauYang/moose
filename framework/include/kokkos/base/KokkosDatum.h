@@ -569,7 +569,7 @@ Datum::J(const unsigned int qp)
 {
   if (!isNodal())
   {
-    if (!isSide() && !_compute_physical_map && _assembly.isAffineHex8Subdomain(_elem.subdomain))
+    if (!isSide() && !_compute_physical_map && _assembly.hasSharedAffinePhysicalMap(_elem.subdomain))
       return _assembly.getAffineJacobian(_elem.subdomain);
 
     reinitTransform(qp);
@@ -585,7 +585,7 @@ Datum::JxW(const unsigned int qp)
 {
   if (!isNodal())
   {
-    if (!isSide() && !_compute_physical_map && _assembly.isAffineHex8Subdomain(_elem.subdomain))
+    if (!isSide() && !_compute_physical_map && _assembly.hasSharedAffinePhysicalMap(_elem.subdomain))
       return _assembly.getAffineJxW(_elem.subdomain, qp);
 
     reinitTransform(qp);
@@ -601,7 +601,7 @@ Datum::q_point(const unsigned int qp)
 {
   if (!isNodal())
   {
-    if (!isSide() && !_compute_physical_map && _assembly.isAffineHex8Subdomain(_elem.subdomain))
+    if (!isSide() && !_compute_physical_map && _assembly.hasSharedAffinePhysicalMap(_elem.subdomain))
       return _assembly.getQPoint(_elem, qp);
 
     reinitTransform(qp);
