@@ -6,20 +6,6 @@ problems [FEProblem.md] for solving "normal" physics problems and [EigenProblem.
 for solving Eigenvalue problems. Additionally, MOOSE contains an [ExternalProblem.md]
 problem useful for creating ["MOOSE-wrapped Apps"](moose_wrapped_apps.md optional=True).
 
-## Shared Kokkos volume geometry
-
-During Kokkos assembly initialization, each static Cartesian HEX8 block is
-checked for uniform, axis-aligned elements with a compatible reference
-quadrature rule. Certification tests the coordinates of the oriented nodes
-and uses element extents from across MPI ranks. Imported meshes and voxel
-domains can qualify regardless of element numbering or exterior shape.
-
-Certified blocks share the inverse Jacobian and quadrature weights. Physical
-quadrature points are reconstructed by translating the shared offsets.
-Uncertified blocks and side integration use the generic physical map. The
-certificate is rebuilt whenever Kokkos assembly is initialized. Kokkos
-continues to reject displaced meshes and adaptivity.
-
 !syntax description /Problem/FEProblem
 
 ## Convenience Zeros

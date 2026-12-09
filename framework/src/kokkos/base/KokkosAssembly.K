@@ -24,7 +24,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <string>
 #include <vector>
 
 namespace Moose::Kokkos
@@ -316,7 +315,12 @@ Assembly::certifyAffineHex8Subdomains()
 
   // Allow roundoff in coordinate differences and box extents, scaled separately on each axis.
   // Use the same relative threshold to reject boxes with a nearly singular aspect ratio.
-  constexpr Real rel_tol = 1e-12;
+  // The value matches the protected Elem::affine_tol (TOLERANCE^2) that libMesh uses in
+  // Elem::has_affine_map(). It is relative to the element extent h, not to the coordinate
+  // magnitude |x|, so coordinate roundoff eps * |x| passes only while |x| / h stays below about
+  // 1e3. Meshes farther from the origin relative to their element size are not certified and keep
+  // the per-point map.
+  constexpr Real rel_tol = libMesh::TOLERANCE * libMesh::TOLERANCE;
   const auto & ref_hex8 = libMesh::ReferenceElem::get(libMesh::HEX8);
   std::array<Point, 8> ref_offsets;
   for (const auto n : index_range(ref_offsets))
@@ -469,8 +473,9 @@ Assembly::certifyAffineHex8Subdomains()
   }
 
   _problem.comm().sum(counts);
-  _problem.console() << "Kokkos assembly shares the affine HEX8 volume physical map of "
-                     << counts[0] << " of " << counts[1] << " elements." << std::endl;
+  if (counts[0])
+    _problem.console() << "Kokkos assembly shares the affine HEX8 volume physical map of "
+                       << counts[0] << " of " << counts[1] << " elements." << std::endl;
 
   if (_subdomain_affine_hex8.size())
   {

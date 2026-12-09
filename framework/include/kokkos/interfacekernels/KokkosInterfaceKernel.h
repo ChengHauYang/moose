@@ -20,6 +20,8 @@ namespace Moose::Kokkos
 class InterfaceKernel : public InterfaceKernelBase
 {
 public:
+  static InputParameters validParams();
+
   InterfaceKernel(const InputParameters & parameters);
 
   virtual void computeResidual() override;

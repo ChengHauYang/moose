@@ -11,6 +11,12 @@
 namespace Moose::Kokkos
 {
 
+InputParameters
+InterfaceKernel::validParams()
+{
+  return InterfaceKernelBase::validParams();
+}
+
 InterfaceKernel::InterfaceKernel(const InputParameters & parameters)
   : InterfaceKernelBase(parameters),
     _test(),
