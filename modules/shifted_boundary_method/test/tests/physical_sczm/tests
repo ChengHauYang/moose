@@ -1,15 +1,148 @@
 [Tests]
   design = 'SCZMPhysicalIntegrationMeshGenerator.md SCZMPhysicalElasticity.md KokkosSCZMPhysicalElasticity.md'
+  issues = '#33666'
   mesh_mode = REPLICATED
-  [cpu_reaction]
-    type = CSVDiff
-    cli_args = 'strain=FINITE finite=true project=true rx=.16 ry=.06 Outputs/file_base=cpu_reaction'
-    input = elastic.i
-    compute_devices = cpu
-    csvdiff = 'cpu_reaction.csv'
-    # The independent Cartesian assembly uses the same physical quadrature.
+  [benchmark]
+    # Gold comes from the independent Cartesian Q1 solution with the matched
+    # physical quadrature. The tolerance covers solver and assembly roundoff.
     rel_err = 1e-9
-    requirement = 'The CPU implementation shall reproduce the independently integrated three-grain support reaction and displacement integrals.'
+    requirement = 'Physical-quadrature SCZM shall reproduce the reference support reaction and displacement integral for'
+    [oblique_small_unprojected_cpu]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'Outputs/file_base=oblique_small_unprojected_cpu'
+      csvdiff = oblique_small_unprojected_cpu.csv
+      compute_devices = cpu
+      detail = 'the oblique geometry with small kinematics, without volumetric correction, on CPU.'
+    []
+    [oblique_small_unprojected_kokkos]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=oblique_small_unprojected_kokkos'
+      csvdiff = oblique_small_unprojected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the oblique geometry with small kinematics, without volumetric correction, on Kokkos.'
+    []
+    [oblique_small_projected_cpu]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'project=true Outputs/file_base=oblique_small_projected_cpu'
+      csvdiff = oblique_small_projected_cpu.csv
+      compute_devices = cpu
+      detail = 'the oblique geometry with small kinematics, with volumetric correction, on CPU.'
+    []
+    [oblique_small_projected_kokkos]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'project=true Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=oblique_small_projected_kokkos'
+      csvdiff = oblique_small_projected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the oblique geometry with small kinematics, with volumetric correction, on Kokkos.'
+    []
+    [oblique_finite_unprojected_cpu]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 Outputs/file_base=oblique_finite_unprojected_cpu'
+      csvdiff = oblique_finite_unprojected_cpu.csv
+      compute_devices = cpu
+      detail = 'the oblique geometry with finite kinematics, without volumetric correction, on CPU.'
+    []
+    [oblique_finite_unprojected_kokkos]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=oblique_finite_unprojected_kokkos'
+      csvdiff = oblique_finite_unprojected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the oblique geometry with finite kinematics, without volumetric correction, on Kokkos.'
+    []
+    [oblique_finite_projected_cpu]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 project=true Outputs/file_base=oblique_finite_projected_cpu'
+      csvdiff = oblique_finite_projected_cpu.csv
+      compute_devices = cpu
+      detail = 'the oblique geometry with finite kinematics, with volumetric correction, on CPU.'
+    []
+    [oblique_finite_projected_kokkos]
+      type = CSVDiff
+      input = oblique.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 project=true Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=oblique_finite_projected_kokkos'
+      csvdiff = oblique_finite_projected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the oblique geometry with finite kinematics, with volumetric correction, on Kokkos.'
+    []
+    [junction_small_unprojected_cpu]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'Outputs/file_base=junction_small_unprojected_cpu'
+      csvdiff = junction_small_unprojected_cpu.csv
+      compute_devices = cpu
+      detail = 'the junction geometry with small kinematics, without volumetric correction, on CPU.'
+    []
+    [junction_small_unprojected_kokkos]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=junction_small_unprojected_kokkos'
+      csvdiff = junction_small_unprojected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the junction geometry with small kinematics, without volumetric correction, on Kokkos.'
+    []
+    [junction_small_projected_cpu]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'project=true Outputs/file_base=junction_small_projected_cpu'
+      csvdiff = junction_small_projected_cpu.csv
+      compute_devices = cpu
+      detail = 'the junction geometry with small kinematics, with volumetric correction, on CPU.'
+    []
+    [junction_small_projected_kokkos]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'project=true Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=junction_small_projected_kokkos'
+      csvdiff = junction_small_projected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the junction geometry with small kinematics, with volumetric correction, on Kokkos.'
+    []
+    [junction_finite_unprojected_cpu]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 Outputs/file_base=junction_finite_unprojected_cpu'
+      csvdiff = junction_finite_unprojected_cpu.csv
+      compute_devices = cpu
+      detail = 'the junction geometry with finite kinematics, without volumetric correction, on CPU.'
+    []
+    [junction_finite_unprojected_kokkos]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=junction_finite_unprojected_kokkos'
+      csvdiff = junction_finite_unprojected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the junction geometry with finite kinematics, without volumetric correction, on Kokkos.'
+    []
+    [junction_finite_projected_cpu]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 project=true Outputs/file_base=junction_finite_projected_cpu'
+      csvdiff = junction_finite_projected_cpu.csv
+      compute_devices = cpu
+      detail = 'the junction geometry with finite kinematics, with volumetric correction, on CPU.'
+    []
+    [junction_finite_projected_kokkos]
+      type = CSVDiff
+      input = elastic.i
+      cli_args = 'strain=FINITE finite=true rx=.16 ry=.06 project=true Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=junction_finite_projected_kokkos'
+      csvdiff = junction_finite_projected_kokkos.csv
+      compute_devices = 'cpu cuda'
+      capabilities = kokkos
+      detail = 'the junction geometry with finite kinematics, with volumetric correction, on Kokkos.'
+    []
   []
   [cpu_tangent]
     type = PetscJacobianTester
@@ -18,17 +151,6 @@
     compute_devices = cpu
     run_sim = true
     requirement = 'The CPU projected finite-strain Jacobian shall agree with a finite difference of the physical residual at loaded iterates.'
-  []
-  [kokkos_reaction]
-    type = CSVDiff
-    cli_args = 'strain=FINITE finite=true project=true rx=.16 ry=.06 Physics/SolidMechanics/inactive=CohesiveZone bulk_kernel=KokkosSCZMPhysicalElasticity spring_material=KokkosPureElasticTractionSeparation dirichlet=KokkosDirichletBC Outputs/file_base=kokkos_reaction'
-    input = elastic.i
-    compute_devices = "cpu cuda"
-    capabilities = kokkos
-    csvdiff = 'kokkos_reaction.csv'
-    # The independent Cartesian assembly uses the same physical quadrature.
-    rel_err = 1e-9
-    requirement = 'The KOKKOS implementation shall reproduce the independently integrated three-grain support reaction and displacement integrals.'
   []
   [kokkos_tangent]
     type = PetscJacobianTester

@@ -1,5 +1,6 @@
 [Tests]
   design = SCZMHex8Assembly.md
+  issues = '#33666'
   [geometry]
     type = RunCommand
     command = 'python3 prepare_hex8.py physical_rule'
@@ -24,6 +25,42 @@
     compute_devices = 'cpu cuda'
     run_sim = true
     requirement = 'The Kokkos physical HEX8 tangent shall match perturbations of the finite-strain residual with physical grain-cell averaging.'
+  []
+  [small_unprojected_solve]
+    type = RunApp
+    input = elastic.i
+    prereq = geometry
+    compute_devices = cpu
+    cli_args = 'geometry=physical_rule/physical.dat master_mesh=physical_rule/masters.msh finite=false project=false Outputs/file_base=physical_rule/small_unprojected -pc_factor_mat_solver_type mumps -snes_monitor_solution ascii:physical_rule/small_unprojected_iterates.m:ascii_matlab -snes_monitor_residual ascii:physical_rule/small_unprojected_residual.m:ascii_matlab -ksp_view_mat ascii:physical_rule/small_unprojected_tangents.m:ascii_matlab'
+    expect_out = 'Solve Converged!'
+    requirement = 'The unprojected small-strain HEX8 three-grain problem shall reach equilibrium.'
+  []
+  [small_unprojected_operator]
+    type = RunCommand
+    prereq = small_unprojected_solve
+    compute_devices = cpu
+    command = 'python3 check_operator.py physical_rule --prefix small_unprojected --small --unprojected'
+    required_python_packages = 'numpy scipy'
+    requirement = 'The unprojected small-strain HEX8 residual and loaded Jacobian shall agree with independent physical virtual work.'
+  []
+  [nearly_incompressible_solve]
+    type = RunApp
+    input = nearly_incompressible.i
+    prereq = geometry
+    capabilities = kokkos
+    compute_devices = 'cpu cuda'
+    cli_args = 'geometry=physical_rule/physical.dat master_mesh=physical_rule/masters.msh device=true Executioner/end_time=.04 Outputs/file_base=physical_rule/nearly_incompressible -pc_factor_mat_solver_type mumps -snes_monitor_solution ascii:physical_rule/nearly_incompressible_iterates.m:ascii_matlab -snes_monitor_residual ascii:physical_rule/nearly_incompressible_residual.m:ascii_matlab -ksp_view_mat ascii:physical_rule/nearly_incompressible_tangents.m:ascii_matlab'
+    expect_out = 'Solve Converged!'
+    requirement = 'The projected, nearly incompressible finite-strain HEX8 three-grain problem shall reach equilibrium.'
+  []
+  [nearly_incompressible_operator]
+    type = RunCommand
+    prereq = nearly_incompressible_solve
+    capabilities = kokkos
+    compute_devices = 'cpu cuda'
+    command = 'python3 check_operator.py physical_rule --prefix nearly_incompressible --nu .4995 --last-step'
+    required_python_packages = 'numpy scipy'
+    requirement = 'The projected, nearly incompressible finite-strain HEX8 residual and loaded Jacobian shall agree with independent physical virtual work.'
   []
   [inverted_trial]
     type = RunApp

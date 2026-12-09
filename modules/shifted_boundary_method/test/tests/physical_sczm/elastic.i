@@ -1,4 +1,6 @@
 # Native physical virtual work on constrained TRI6 patches of Cartesian Q1 grain fields.
+physical_mesh = physical.msh
+background_mesh = roots.msh
 strain = SMALL
 finite = false
 project = false
@@ -14,7 +16,7 @@ contacts = 'Block1_Block2 Block1_Block3 Block2_Block3'
   use_displaced_mesh = false
   [physical]
     type = FileMeshGenerator
-    file = physical.msh
+    file = ${physical_mesh}
   []
   [broken]
     type = BreakMeshByBlockGenerator
@@ -22,7 +24,7 @@ contacts = 'Block1_Block2 Block1_Block3 Block2_Block3'
   []
   [background]
     type = FileMeshGenerator
-    file = roots.msh
+    file = ${background_mesh}
   []
   [aggregate]
     type = SCZMPhysicalIntegrationMeshGenerator

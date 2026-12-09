@@ -140,6 +140,10 @@ def blocks(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--prefix",
+        help="Exodus file base and prefix for the three PETSc monitor files.",
+    )
     parser.add_argument("--nu", type=float, default=0.45)
     parser.add_argument(
         "--last-step",
@@ -151,7 +155,8 @@ def main():
     args = parser.parse_args()
     base = args.directory
     n, master, patches = geometry(base / "physical.dat")
-    u = read_solution(base / "elastic_out.e", n, master)
+    prefix = f"{args.prefix}_" if args.prefix else ""
+    u = read_solution(base / f"{args.prefix or 'elastic_out'}.e", n, master)
     free = np.repeat((master[:, 1] != 0) & (master[:, 1] != n), 3)
     evaluate = lambda v: residual(
         v, patches, not args.small, not args.unprojected, args.nu
@@ -164,7 +169,7 @@ def main():
     )
     # Newton's relative residual tolerance in elastic.i is 1e-11.
     assert equilibrium < 1e-9
-    states = blocks(base / "iterates.m")
+    states = blocks(base / f"{prefix}iterates.m")
     # Distinct loaded interior coefficients identify the PETSc permutation independently.
     matches = np.isclose(
         states[-1][None, :], u.ravel()[free, None], rtol=1e-10, atol=2e-13
@@ -173,15 +178,15 @@ def main():
     ids = matches.argmax(axis=1)
     assert len(np.unique(ids)) == len(ids)
     # Small strain converges in one Newton step. Its tangent is independent of displacement.
-    iteration = min(1, len(blocks(base / "tangents.m")) - 1)
+    iteration = min(1, len(blocks(base / f"{prefix}tangents.m")) - 1)
     matrix_iteration = iteration
     if args.last_step:
         iteration, matrix_iteration = -2, -1
     v = u.copy()
     v.flat[np.flatnonzero(free)] = states[iteration][ids]
     rp = evaluate(v)[free]
-    rn = blocks(base / "residual.m")[iteration][ids]
-    row, col, entry = blocks(base / "tangents.m")[matrix_iteration].T
+    rn = blocks(base / f"{prefix}residual.m")[iteration][ids]
+    row, col, entry = blocks(base / f"{prefix}tangents.m")[matrix_iteration].T
     matrix = (
         coo_matrix(
             (entry, (row.astype(int) - 1, col.astype(int) - 1)), shape=(u.size, u.size)
