@@ -52,9 +52,13 @@ struct RecoveryAccessor
 
   /// Zero selects explicit weights.
   unsigned int dimension = 0;
+  /// Explicit weights only: start of each targetIndex() slot's volume QP weights in weights
   Array<dof_id_type> offsets;
+  /// Explicit weights only: recovery weights of the volume QPs, grouped by target slot
   Array<Real> weights;
+  /// Moments only: reference coordinates of the recovery target of each targetIndex() slot
   Array<Real3> targets;
+  /// Moments only: reference coordinates of the ordered volume QPs shared by all elements
   ::Kokkos::Array<Real3, 1u << max_dimension> reference_points{};
 
   KOKKOS_FUNCTION bool usesMoments() const { return dimension != 0; }

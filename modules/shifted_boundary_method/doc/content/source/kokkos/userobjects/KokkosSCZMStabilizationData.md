@@ -92,8 +92,11 @@ an invalid traction.
 ## Element-linear stress recovery
 
 With `stress_recovery = element_linear`, recovery automatically uses reference-space
-moments for affine QUAD4 and reference-space HEX8 recovery when each adjacent
-element uses the same ordered volume rule with two Gauss points per direction.
+moments when every adjacent element is an affine QUAD4 or a HEX8 and all of them
+use the same ordered volume rule with two Gauss points per direction. HEX8
+recovery is linear in reference coordinates, so distorted HEX8 elements qualify;
+QUAD4 recovery is linear in physical coordinates, which agrees with reference
+space only under an affine map.
 The check includes ghost elements and all MPI ranks. For dimension $d$, there
 are $2^d$ samples $\xi_q$ and $d+1$ moments. The recovery weight at reference
 target $t$ is $(1 + 3 t \cdot \xi_q) / 2^d$. Stress and its linearization,

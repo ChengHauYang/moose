@@ -640,7 +640,11 @@ KokkosSCZMStabilizationData::initializeRecovery()
   const auto tensor_qps = 1u << dim;
   const Real gauss = 1.0 / std::sqrt(3.0);
   // The cached reference rule is checked at roundoff, independently of physical mesh scale.
+  // libMesh computes the Gauss coordinates with a few floating-point operations; 64 ulp absorbs
+  // that roundoff while still rejecting any other rule, whose points differ at O(1).
   const Real rule_tol = 64 * std::numeric_limits<Real>::epsilon();
+  // Per element, the sign pattern of each volume QP packed into dim bits per QP. Zero marks an
+  // element without a usable rule; a valid rule has 2^dim distinct patterns, so it is never zero.
   std::unordered_map<dof_id_type, unsigned int> tensor_rules;
   unsigned int min_rule = std::numeric_limits<unsigned int>::max();
   unsigned int max_rule = 0;
@@ -666,7 +670,6 @@ KokkosSCZMStabilizationData::initializeRecovery()
 
       const auto & elem = *mesh.elemPtr(id);
       const auto & info = assembly.kokkosMesh().getElementInfo(eid);
-      const bool certified_geometry = assembly.isAffineHex8Subdomain(info.subdomain);
       if (elem.mapping_type() == libMesh::LAGRANGE_MAP && elem.dim() == dim &&
           (elem.type() == HEX8 || elem.type() == QUAD4) && volume.n_qps() == tensor_qps)
       {
@@ -681,12 +684,6 @@ KokkosSCZMStabilizationData::initializeRecovery()
           {
             signs |= static_cast<unsigned int>(sample(d) > 0.0) << d;
             gauss_point &= std::abs(std::abs(sample(d)) - gauss) <= rule_tol;
-          }
-          if (!certified_geometry)
-          {
-            const auto point = volume.q_point(qp);
-            for (const auto d : make_range(dim))
-              gauss_point &= std::isfinite(point(d));
           }
           if (!gauss_point || (seen & (1u << signs)))
             break;
