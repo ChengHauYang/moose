@@ -18,6 +18,9 @@
 #include "libmesh/fe_type.h"
 
 class FEProblemBase;
+// Forward declaration for the test-only face-map correctness verifier, which needs
+// friend access to Assembly::computePhysicalMapGeneral().
+class KokkosFaceMapVerifier;
 
 namespace Moose::Kokkos
 {
@@ -438,6 +441,21 @@ public:
    * @returns The list of boundaries
    */
   const auto & getMaterialBoundaries() const { return _material_boundaries; }
+
+  /// Grants the correctness-test object direct access to the general face-map path.
+  friend class ::KokkosFaceMapVerifier;
+
+  /**
+   * Compute face physical map using the general shape-function path, bypassing the uniform cache.
+   * Accessible only to the KokkosFaceMapVerifier friend.
+   */
+  KOKKOS_FUNCTION void computePhysicalMapGeneral(const ElementInfo info,
+                                                 const unsigned int side,
+                                                 const unsigned int qp,
+                                                 Real33 * const jacobian,
+                                                 Real * const JxW,
+                                                 Real3 * const q_points,
+                                                 Real3 * const normal) const;
 #endif
 
 private:
@@ -700,6 +718,90 @@ Assembly::computePhysicalMap(const ElementInfo info,
       *normal = getUniformFaceNormal(sid, side);
     return;
   }
+
+  auto num_nodes = kokkosMesh().getNumNodes(elem_type);
+  auto num_side_nodes = kokkosMesh().getNumNodes(elem_type, side);
+
+  auto & phi = _map_phi_face(sid, elem_type)(side);
+  auto & grad_phi = _map_grad_phi_face(sid, elem_type)(side);
+
+  auto & normal_dx_dxi = _normal_dx_dxi(sid, elem_type)(side);
+  auto & normal_dx_deta = _normal_dx_deta(sid, elem_type)(side);
+
+  Real33 J;
+  Real3 xyz;
+
+  Real3 dxyz_dxi;
+  Real3 dxyz_deta;
+
+  for (unsigned int node = 0; node < num_nodes; ++node)
+  {
+    auto points = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(eid, node));
+
+    if (jacobian)
+      J += grad_phi(node, qp).cartesian_product(points);
+
+    if (JxW || q_points)
+      xyz += phi(node, qp) * points;
+
+    if (normal)
+    {
+      if (_dimension < 3)
+        dxyz_dxi += normal_dx_dxi(node, qp) * points;
+      if (_dimension == 2)
+        dxyz_deta += normal_dx_deta(node, qp) * points;
+    }
+  }
+
+  if (jacobian)
+    *jacobian = J.inverse(_dimension);
+
+  if (q_points)
+    *q_points = xyz;
+
+  if (JxW || (normal && _dimension > 1))
+  {
+    J = 0;
+
+    auto & grad_psi = _map_grad_psi_face(sid, elem_type)(side);
+
+    for (unsigned int node = 0; node < num_side_nodes; ++node)
+    {
+      auto points = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info, side, node));
+
+      J += grad_psi(node, qp).cartesian_product(points);
+    }
+  }
+
+  if (JxW)
+    *JxW = ::Kokkos::sqrt((J * J.transpose()).determinant(_dimension - 1)) *
+           _weights_face(sid, elem_type)[side][qp] * coordTransformFactor(sid, xyz);
+
+  if (normal)
+  {
+    if (_dimension == 3)
+      *normal = J.row(0).cross_product(J.row(1));
+    else if (_dimension == 2)
+      *normal = J.row(0).cross_product(dxyz_dxi.cross_product(dxyz_deta));
+    else
+      *normal = side ? dxyz_dxi : -dxyz_dxi;
+
+    *normal *= 1.0 / normal->norm();
+  }
+}
+
+KOKKOS_FUNCTION inline void
+Assembly::computePhysicalMapGeneral(const ElementInfo info,
+                                    const unsigned int side,
+                                    const unsigned int qp,
+                                    Real33 * const jacobian,
+                                    Real * const JxW,
+                                    Real3 * const q_points,
+                                    Real3 * const normal) const
+{
+  auto sid = info.subdomain;
+  auto eid = info.id;
+  auto elem_type = info.type;
 
   auto num_nodes = kokkosMesh().getNumNodes(elem_type);
   auto num_side_nodes = kokkosMesh().getNumNodes(elem_type, side);

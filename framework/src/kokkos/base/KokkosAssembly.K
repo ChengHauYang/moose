@@ -344,8 +344,6 @@ Assembly::certifyUniformSubdomains()
   std::vector<Real> min_extent(3 * num_subdomains, std::numeric_limits<Real>::max());
   std::vector<Real> max_extent(3 * num_subdomains, 0.0);
   std::vector<unsigned int> elem_type_ids(num_subdomains, libMesh::invalid_uint);
-  std::vector<ContiguousElementID> representative_elems(num_subdomains,
-                                                         libMesh::DofObject::invalid_id);
 
   for (const auto sid : make_range(num_subdomains))
     eligible[sid] = _coord_type[sid] == Moose::COORD_XYZ;
@@ -451,9 +449,6 @@ Assembly::certifyUniformSubdomains()
         }
     }
 
-    if (representative_elems[sid] == libMesh::DofObject::invalid_id)
-      representative_elems[sid] = kokkosMesh().getContiguousElementID(elem);
-
     if (is_local)
       ++local_count[sid];
   };
@@ -521,26 +516,90 @@ Assembly::certifyUniformSubdomains()
           Real3(0.5 * (xi(0) + 1.0) * h(0), 0.5 * (xi(1) + 1.0) * h(1), 0.5 * (xi(2) + 1.0) * h(2));
     }
 
-    const auto & info = kokkosMesh().getElementInfo(representative_elems[sid]);
-    const auto origin = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info.id, 0));
+    // Build the face cache analytically from the globally reduced extents h.
+    // This avoids calling computePhysicalMap() on a representative element, which
+    // would (a) require a valid local element on every rank and (b) introduce
+    // cancellation in the offset computation (point - origin).
+    //
+    // For a uniform axis-aligned QUAD4 or HEX8 with node 0 at the origin, the
+    // outward normal, face JxW scale factor, and face QP offset from node 0 are
+    // fixed by the libMesh side numbering convention:
+    //
+    //  QUAD4 (dim=2):
+    //    side 0: normal (0,-1), JxW scale h(0)/2, tangent axis 0 (xi -> x)
+    //    side 1: normal (1, 0), JxW scale h(1)/2, tangent axis 1 (xi -> y)
+    //    side 2: normal (0, 1), JxW scale h(0)/2, tangent axis 0 (xi -> x)
+    //    side 3: normal (-1,0), JxW scale h(1)/2, tangent axis 1 (xi -> y)
+    //
+    //  HEX8 (dim=3):
+    //    side 0: normal (0,0,-1), JxW scale h(0)*h(1)/4, tangents (0,1) (xi->x, eta->y)
+    //    side 1: normal (0,-1,0), JxW scale h(0)*h(2)/4, tangents (0,2) (xi->x, eta->z)
+    //    side 2: normal (1, 0,0), JxW scale h(1)*h(2)/4, tangents (1,2) (xi->y, eta->z)
+    //    side 3: normal (0, 1,0), JxW scale h(0)*h(2)/4, tangents (0,2) (xi->x, eta->z)
+    //    side 4: normal (-1,0,0), JxW scale h(1)*h(2)/4, tangents (1,2) (xi->y, eta->z)
+    //    side 5: normal (0, 0,1), JxW scale h(0)*h(1)/4, tangents (0,1) (xi->x, eta->y)
+    //
+    // The table is indexed [side][field]: normal (Real3), JxW scale (Real),
+    // normal-axis fixed offset (Real3), tangent axes (unsigned[2]).
+    struct SideInfo
+    {
+      Real3 normal;
+      Real jxw_scale; // multiplied by the reference face weight to give physical JxW
+    };
+    const std::array<SideInfo, 6> side_table = [&]()
+    {
+      if (dim == 2)
+        return std::array<SideInfo, 6>{
+            SideInfo{{0, -1, 0}, 0.5 * h(0)},
+            SideInfo{{1,  0, 0}, 0.5 * h(1)},
+            SideInfo{{0,  1, 0}, 0.5 * h(0)},
+            SideInfo{{-1, 0, 0}, 0.5 * h(1)},
+            SideInfo{},
+            SideInfo{},
+        };
+      else
+        return std::array<SideInfo, 6>{
+            SideInfo{{0,  0, -1}, 0.25 * h(0) * h(1)},
+            SideInfo{{0, -1,  0}, 0.25 * h(0) * h(2)},
+            SideInfo{{1,  0,  0}, 0.25 * h(1) * h(2)},
+            SideInfo{{0,  1,  0}, 0.25 * h(0) * h(2)},
+            SideInfo{{-1, 0,  0}, 0.25 * h(1) * h(2)},
+            SideInfo{{0,  0,  1}, 0.25 * h(0) * h(1)},
+        };
+    }();
+
     const auto & face_weights = _weights_face(sid, elem_type_id);
+    const auto num_nodes = ref_elem.n_nodes();
     _uniform_face_jxw[sid].create(ref_elem.n_sides());
     _uniform_face_normal[sid].create(ref_elem.n_sides());
     _uniform_face_qp_offset[sid].create(ref_elem.n_sides());
     for (const auto side : ref_elem.side_index_range())
     {
+      const auto & si = side_table[side];
+      _uniform_face_normal[sid][side] = si.normal;
       _uniform_face_jxw[sid][side].create(face_weights[side].size());
-      _uniform_face_qp_offset[sid][side].create(face_weights[side].size());
-      for (const auto qp : make_range(face_weights[side].size()))
+      const auto & phi = _map_phi_face(sid, elem_type_id)(side);
+      const auto nqp = face_weights[side].size();
+      _uniform_face_qp_offset[sid][side].create(nqp);
+      for (const auto qp : make_range(nqp))
       {
-        Real jxw;
-        Real3 point;
-        Real3 normal;
-        computePhysicalMap(info, side, qp, nullptr, &jxw, &point, &normal);
-        _uniform_face_jxw[sid][side][qp] = jxw;
-        _uniform_face_qp_offset[sid][side][qp] = point - origin;
-        if (qp == 0)
-          _uniform_face_normal[sid][side] = normal;
+        _uniform_face_jxw[sid][side][qp] = si.jxw_scale * face_weights[side][qp];
+        // Compute the face QP offset from element node 0 by interpolating the
+        // physical node positions with the volume element shape functions stored
+        // in _map_phi_face. For a uniform axis-aligned element, the physical offset
+        // of node i from node 0 is 0.5*(ref_node_i + 1)*h, so no mesh coordinates
+        // are needed. This formula is consistent with the general path's xyz
+        // computation and avoids any QP-ordering discrepancy.
+        Real3 offset;
+        for (unsigned int node = 0; node < num_nodes; ++node)
+        {
+          const auto & rn = ref_elem.point(node);
+          Real3 node_offset(0.5 * (rn(0) + 1.0) * h(0),
+                            0.5 * (rn(1) + 1.0) * h(1),
+                            dim == 3 ? 0.5 * (rn(2) + 1.0) * h(2) : 0.0);
+          offset += phi(node, qp) * node_offset;
+        }
+        _uniform_face_qp_offset[sid][side][qp] = offset;
       }
     }
 

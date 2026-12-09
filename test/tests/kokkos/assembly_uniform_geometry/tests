@@ -168,4 +168,38 @@
       compute_devices = 'cpu cuda xpu'
     []
   []
+
+  [face_map_correctness]
+    requirement = 'The Kokkos assembly shall produce face physical maps (JxW, outward normal, '
+                  'and physical quadrature point coordinates) from the uniform cache that are '
+                  'numerically identical to the general shape-function path on every element, '
+                  'side, and quadrature point, for'
+    [hex8_uniform]
+      type = CSVDiff
+      input = 'face_map_verify.i'
+      csvdiff = 'face_map_verify_out_face_map_errors_0000.csv'
+      detail = 'offset anisotropic uniform HEX8 meshes,'
+      capabilities = 'kokkos'
+      compute_devices = 'cpu cuda xpu'
+    []
+    [quad4_uniform]
+      type = CSVDiff
+      input = 'face_map_verify.i'
+      csvdiff = 'face_map_verify_quad4_face_map_errors_0000.csv'
+      cli_args = 'Mesh/gen/dim=2 Mesh/gen/nz=1 Mesh/gen/zmin=0 Mesh/gen/zmax=1 '
+                 'Outputs/file_base=face_map_verify_quad4'
+      detail = 'offset anisotropic uniform QUAD4 meshes, and'
+      capabilities = 'kokkos'
+      compute_devices = 'cpu cuda xpu'
+    []
+    [nonuniform_fallback]
+      type = CSVDiff
+      input = 'face_map_verify.i'
+      csvdiff = 'face_map_verify_nonuniform_face_map_errors_0000.csv'
+      cli_args = 'Mesh/gen/bias_x=1.1 Outputs/file_base=face_map_verify_nonuniform'
+      detail = 'nonuniform meshes where the cache is not used and both paths agree exactly.'
+      capabilities = 'kokkos'
+      compute_devices = 'cpu cuda xpu'
+    []
+  []
 []
