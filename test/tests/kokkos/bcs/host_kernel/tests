@@ -1,0 +1,23 @@
+[Tests]
+  issues = '#33678'
+  design = 'syntax/BCs/index.md'
+
+  [host_kernel_jacobian]
+    type = PetscJacobianTester
+    input = 'kokkos_nodal_bc_host_kernel.i'
+    run_sim = 'True'
+    requirement = "The Kokkos system shall replace the Jacobian rows of Kokkos nodal boundary conditions regardless of the contributions of host kernels to those rows."
+    capabilities = 'kokkos'
+    compute_devices = 'cpu cuda xpu'
+  []
+
+  [host_kernel_residual_and_jacobian_together]
+    type = PetscJacobianTester
+    input = 'kokkos_nodal_bc_host_kernel.i'
+    run_sim = 'True'
+    cli_args = 'Executioner/residual_and_jacobian_together=true'
+    requirement = "The Kokkos system shall replace the Jacobian rows of Kokkos nodal boundary conditions regardless of the contributions of host kernels to those rows when the residual and Jacobian are computed together."
+    capabilities = 'kokkos'
+    compute_devices = 'cpu cuda xpu'
+  []
+[]

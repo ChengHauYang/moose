@@ -339,6 +339,9 @@ NonlinearSystemBase::computeKokkosJacobian(const std::set<TagID> & tags)
   const auto & nodal_kernels = _kokkos_nodal_kernels.getMatrixTagsObjectWarehouse(tags, 0);
   const auto & integrated_bcs = _kokkos_integrated_bcs.getMatrixTagsObjectWarehouse(tags, 0);
   const auto & interface_kernels = _kokkos_interface_kernels.getMatrixTagsObjectWarehouse(tags, 0);
+  // Nodal BCs are applied by computeKokkosNodalBCsJacobian() after all other contributions are
+  // assembled. They are only needed here so that the matrices are preallocated before any host
+  // contribution is added.
   const auto & nodal_bcs = _kokkos_nodal_bcs.getMatrixTagsObjectWarehouse(tags, 0);
 
   if (!kernels.hasActiveObjects() && !nodal_kernels.hasActiveObjects() &&
@@ -373,9 +376,6 @@ NonlinearSystemBase::computeKokkosJacobian(const std::set<TagID> & tags)
   interface_kernels.updateVariableDependency(needed_moose_vars);
   interface_kernels.updateFEVariableCoupledVectorTagDependency(needed_fe_var_vector_tags);
   interface_kernels.updateMatPropDependency(needed_mat_props);
-
-  nodal_bcs.updateVariableDependency(needed_moose_vars);
-  nodal_bcs.updateFEVariableCoupledVectorTagDependency(needed_fe_var_vector_tags);
 
   if (needed_mat_props.size())
   {
@@ -433,9 +433,6 @@ NonlinearSystemBase::computeKokkosJacobian(const std::set<TagID> & tags)
 
     for (auto & interface_kernel : interface_kernels.getActiveObjects())
       interface_kernel->computeJacobian();
-
-    for (auto & nbc : nodal_bcs.getActiveObjects())
-      nbc->computeJacobian();
   }
 
   // Close and restore vectors and matrices
@@ -459,11 +456,85 @@ NonlinearSystemBase::computeKokkosJacobian(const std::set<TagID> & tags)
 }
 
 void
+NonlinearSystemBase::computeKokkosNodalBCsJacobian(const std::set<TagID> & tags)
+{
+  TIME_SECTION("computeKokkosNodalBCsJacobian", 1);
+
+  const auto & nodal_bcs = _kokkos_nodal_bcs.getMatrixTagsObjectWarehouse(tags, 0);
+
+  if (!nodal_bcs.hasActiveObjects())
+    return;
+
+  auto & systems = _fe_problem.getKokkosFESystems();
+
+  // The matrices must be assembled before their rows are modified. Kokkos objects skip the rows of
+  // nodal BC DOFs, but host objects do not, so the rows are cleared here before the nodal BC
+  // values are set.
+  closeTaggedMatrices(tags);
+
+  for (auto tag : tags)
+    if (hasMatrix(tag))
+    {
+      auto rows = systems[number()].getNodalBCRows(tag);
+      getMatrix(tag).zero_rows(rows, 0.0);
+    }
+
+  systems[number()].setActiveMatrixTags(tags);
+
+  std::set<MooseVariableFieldBase *> needed_moose_vars;
+  std::set<TagID> needed_fe_var_vector_tags;
+
+  for (auto tag : _fe_problem.getVectorTags(Moose::VECTOR_TAG_SOLUTION))
+    needed_fe_var_vector_tags.insert(tag._id);
+
+  nodal_bcs.updateVariableDependency(needed_moose_vars);
+  nodal_bcs.updateFEVariableCoupledVectorTagDependency(needed_fe_var_vector_tags);
+
+  for (auto & system : systems.constructedEntries())
+  {
+    system.setActiveVariables(needed_moose_vars);
+    system.setActiveSolutionTags(needed_fe_var_vector_tags);
+
+    {
+      TIME_SECTION("KokkosCopy", 1);
+      system.sync(Moose::Kokkos::MemcpyType::HOST_TO_DEVICE);
+    }
+  }
+
+  systems.copyToDevice();
+
+  {
+    TIME_SECTION("KokkosKernel", 1);
+
+    for (auto & nbc : nodal_bcs.getActiveObjects())
+      nbc->computeJacobian();
+  }
+
+  {
+    TIME_SECTION("KokkosClose", 1);
+
+    for (auto & system : systems.constructedEntries())
+      system.sync(Moose::Kokkos::MemcpyType::DEVICE_TO_HOST);
+  }
+
+  systems[number()].clearActiveMatrixTags();
+
+  for (auto & system : systems.constructedEntries())
+  {
+    system.clearActiveVariables();
+    system.clearActiveSolutionTags();
+  }
+}
+
+void
 NonlinearSystemBase::computeKokkosResidualAndJacobian(const std::set<TagID> & vector_tags,
                                                       const std::set<TagID> & matrix_tags)
 {
   TIME_SECTION("computeKokkosResidualAndJacobian", 1);
 
+  // Nodal BCs are applied by computeKokkosNodalBCsResidual() and computeKokkosNodalBCsJacobian()
+  // after all other contributions are assembled. They are only needed here so that the matrices are
+  // preallocated before any host contribution is added.
   if (!_kokkos_kernels.hasActiveObjects() && !_kokkos_nodal_kernels.hasActiveObjects() &&
       !_kokkos_integrated_bcs.hasActiveObjects() && !_kokkos_interface_kernels.hasActiveObjects() &&
       !_kokkos_nodal_bcs.hasActiveObjects())
@@ -497,9 +568,6 @@ NonlinearSystemBase::computeKokkosResidualAndJacobian(const std::set<TagID> & ve
   _kokkos_interface_kernels.updateVariableDependency(needed_moose_vars);
   _kokkos_interface_kernels.updateFEVariableCoupledVectorTagDependency(needed_fe_var_vector_tags);
   _kokkos_interface_kernels.updateMatPropDependency(needed_mat_props);
-
-  _kokkos_nodal_bcs.updateVariableDependency(needed_moose_vars);
-  _kokkos_nodal_bcs.updateFEVariableCoupledVectorTagDependency(needed_fe_var_vector_tags);
 
   if (needed_mat_props.size())
   {
@@ -557,10 +625,6 @@ NonlinearSystemBase::computeKokkosResidualAndJacobian(const std::set<TagID> & ve
 
     for (auto & interface_kernel : _kokkos_interface_kernels.getActiveObjects())
       interface_kernel->computeResidualAndJacobian();
-
-    /// Nodal BC residuals are computed separately
-    for (auto & nbc : _kokkos_nodal_bcs.getActiveObjects())
-      nbc->computeJacobian();
   }
 
   // Close and restore vectors and matrices

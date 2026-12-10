@@ -100,6 +100,13 @@ public:
   }
 
   /**
+   * Get the global indices of the owned DOFs covered by nodal BCs for a matrix tag
+   * @param tag The matrix tag
+   * @returns The global DOF indices
+   */
+  std::vector<dof_id_type> getNodalBCRows(TagID tag) const;
+
+  /**
    * Get the FE type ID of a variable
    * @param var The variable number
    * @returns The FE type ID

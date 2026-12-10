@@ -213,6 +213,19 @@ FESystem::setupNodalBCDofs()
   _nbc_matrix_tag_dof.copyToDeviceNested();
 }
 
+std::vector<dof_id_type>
+FESystem::getNodalBCRows(TagID tag) const
+{
+  std::vector<dof_id_type> rows;
+
+  if (_nbc_matrix_tag_dof[tag].isAlloc())
+    for (const auto dof : make_range(_num_local_dofs))
+      if (_nbc_matrix_tag_dof[tag][dof])
+        rows.push_back(_local_to_global_dof_index[dof]);
+
+  return rows;
+}
+
 void
 FESystem::getNodalBCDofs(const NodalBCBase * nbc, Array<bool> & dofs)
 {
