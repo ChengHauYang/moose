@@ -62,18 +62,18 @@ run_framework_kokkos()
 
     moose_mac_section "Framework Kokkos tests: 1 MPI rank"
     echo "Directory : $MOOSE_DIR/test"
-    echo "Command   : ./run_tests -j$JOBS --compute-device=cpu ${run_args[*]:-}"
+    echo "Command   : ./run_tests -j$JOBS --load-average $LOAD_LIMIT --compute-device=cpu ${run_args[*]:-}"
     echo
 
-    run_reported_tests ./run_tests -j"$JOBS" --compute-device=cpu \
+    run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" --compute-device=cpu \
         ${run_args[@]+"${run_args[@]}"}
 
     moose_mac_section "Framework Kokkos tests: 2 MPI ranks distributed mesh"
     echo "Directory : $MOOSE_DIR/test"
-    echo "Command   : ./run_tests -j$JOBS -p2 --distributed-mesh --compute-device=cpu ${run_args[*]:-}"
+    echo "Command   : ./run_tests -j$JOBS --load-average $LOAD_LIMIT -p2 --distributed-mesh --compute-device=cpu ${run_args[*]:-}"
     echo
 
-    run_reported_tests ./run_tests -j"$JOBS" -p2 --distributed-mesh --compute-device=cpu \
+    run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" -p2 --distributed-mesh --compute-device=cpu \
         ${run_args[@]+"${run_args[@]}"}
 }
 
@@ -95,10 +95,10 @@ run_sczm()
 
     moose_mac_section "SCZM tests: 1 MPI rank"
     echo "Directory : $MOOSE_DIR/modules/shifted_boundary_method"
-    echo "Command   : ./run_tests -j$JOBS --compute-device=cpu ${run_args[*]:-}"
+    echo "Command   : ./run_tests -j$JOBS --load-average $LOAD_LIMIT --compute-device=cpu ${run_args[*]:-}"
     echo
 
-    run_reported_tests ./run_tests -j"$JOBS" --compute-device=cpu \
+    run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" --compute-device=cpu \
         ${run_args[@]+"${run_args[@]}"}
 
     local default_re_p2='kokkos_shifted_interface'
@@ -108,10 +108,10 @@ run_sczm()
 
     moose_mac_section "SCZM Kokkos tests: 2 MPI ranks distributed mesh"
     echo "Directory : $MOOSE_DIR/modules/shifted_boundary_method"
-    echo "Command   : ./run_tests -j$JOBS -p2 --distributed-mesh --compute-device=cpu ${run_args_p2[*]:-}"
+    echo "Command   : ./run_tests -j$JOBS --load-average $LOAD_LIMIT -p2 --distributed-mesh --compute-device=cpu ${run_args_p2[*]:-}"
     echo
 
-    run_reported_tests ./run_tests -j"$JOBS" -p2 --distributed-mesh --compute-device=cpu \
+    run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" -p2 --distributed-mesh --compute-device=cpu \
         ${run_args_p2[@]+"${run_args_p2[@]}"}
 }
 
@@ -133,10 +133,10 @@ run_neml2_aoti()
 
     moose_mac_section "NEML2 AOTI Kokkos tests"
     echo "Directory : $MOOSE_DIR/modules/solid_mechanics"
-    echo "Command   : CXX=/usr/bin/clang++ ./run_tests -j$JOBS --compute-device=cpu ${run_args[*]:-}"
+    echo "Command   : CXX=/usr/bin/clang++ ./run_tests -j$JOBS --load-average $LOAD_LIMIT --compute-device=cpu ${run_args[*]:-}"
     echo
 
-    CXX=/usr/bin/clang++ run_reported_tests ./run_tests -j"$JOBS" --compute-device=cpu \
+    CXX=/usr/bin/clang++ run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" --compute-device=cpu \
         ${run_args[@]+"${run_args[@]}"}
 }
 
@@ -158,10 +158,10 @@ run_neml2()
 
     moose_mac_section "NEML2 tests"
     echo "Directory : $MOOSE_DIR/modules/solid_mechanics"
-    echo "Command   : ./run_tests -j$JOBS ${run_args[*]:-}"
+    echo "Command   : ./run_tests -j$JOBS --load-average $LOAD_LIMIT ${run_args[*]:-}"
     echo
 
-    run_reported_tests ./run_tests -j"$JOBS" \
+    run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" \
         ${run_args[@]+"${run_args[@]}"}
 }
 
@@ -182,10 +182,10 @@ run_module_tests()
 
     moose_mac_section "Tests: $mod"
     echo "Directory : $mod_dir"
-    echo "Command   : ./run_tests -j$JOBS --compute-device=cpu ${PARSED_ARGS[*]:-}"
+    echo "Command   : ./run_tests -j$JOBS --load-average $LOAD_LIMIT --compute-device=cpu ${PARSED_ARGS[*]:-}"
     echo
 
-    run_reported_tests ./run_tests -j"$JOBS" --compute-device=cpu \
+    run_reported_tests ./run_tests -j"$JOBS" --load-average "$LOAD_LIMIT" --compute-device=cpu \
         ${PARSED_ARGS[@]+"${PARSED_ARGS[@]}"}
 }
 

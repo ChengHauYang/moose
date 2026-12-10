@@ -283,6 +283,7 @@ moose_mac_env_exports()
     export METHOD="${METHOD:-opt}"
     export JOBS="${JOBS:-$MOOSE_DEFAULT_JOBS}"
     export BUILD_JOBS="${BUILD_JOBS:-$MOOSE_DEFAULT_JOBS}"
+    export LOAD_LIMIT="${LOAD_LIMIT:-$MOOSE_DEFAULT_LOAD_LIMIT}"
 
     local local_site
     local_site="$(moose_mac_local_neml2_site)"
@@ -349,6 +350,7 @@ moose_mac_print_env()
     echo "METHOD=${METHOD:-opt}"
     echo "BUILD_JOBS=${BUILD_JOBS:-$MOOSE_DEFAULT_JOBS}"
     echo "JOBS=${JOBS:-$MOOSE_DEFAULT_JOBS}"
+    echo "LOAD_LIMIT=${LOAD_LIMIT:-$MOOSE_DEFAULT_LOAD_LIMIT}"
     echo "NEML2_MODE=$(moose_mac_neml2_mode)"
     echo
     echo "CC=${CC:-}"
@@ -1513,7 +1515,7 @@ moose_mac_make_target()
         moose_mac_section "Building $target (raw mode)"
         echo "Directory: $module_dir"
         cd "$module_dir"
-        make -j"$BUILD_JOBS" METHOD="$METHOD" \
+        make -j"$BUILD_JOBS" -l"$LOAD_LIMIT" METHOD="$METHOD" \
             ${MOOSE_MAC_MAKE_CCACHE_ARGS[@]+"${MOOSE_MAC_MAKE_CCACHE_ARGS[@]}"}
         if [[ -n "$exe" && -x "$exe" ]]; then
             moose_mac_write_target_receipt "$target" "$exe"
@@ -1537,7 +1539,7 @@ moose_mac_make_target()
 
     moose_mac_section "Building $target"
     echo "Directory : $module_dir"
-    echo "Command   : make -j$BUILD_JOBS METHOD=$METHOD$([[ -n "$ccache_bin" ]] && echo ' (ccache)')"
+    echo "Command   : make -j$BUILD_JOBS -l$LOAD_LIMIT METHOD=$METHOD$([[ -n "$ccache_bin" ]] && echo ' (ccache)')"
     echo "Log file  : $log_file"
 
     local start_time end_time elapsed status
@@ -1546,7 +1548,7 @@ moose_mac_make_target()
     cd "$module_dir"
 
     set +e
-    make -j"$BUILD_JOBS" METHOD="$METHOD" \
+    make -j"$BUILD_JOBS" -l"$LOAD_LIMIT" METHOD="$METHOD" \
         ${MOOSE_MAC_MAKE_CCACHE_ARGS[@]+"${MOOSE_MAC_MAKE_CCACHE_ARGS[@]}"} \
         >"$log_file" 2>&1
     status=$?

@@ -239,7 +239,7 @@ class MacEntryTests(unittest.TestCase):
         self.env = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith("MOOSE_") and key not in ("JOBS", "BUILD_JOBS")
+            if not key.startswith("MOOSE_") and key not in ("JOBS", "BUILD_JOBS", "LOAD_LIMIT")
         }
         self.env.update(
             HOME=str(self.root / "home"),
@@ -272,7 +272,9 @@ class MacEntryTests(unittest.TestCase):
         """Use the current harness and configured jobs on a checkout without scripts."""
         result = self.run_cli("test", "framework", "--failed")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("ARGS=-j3 --compute-device=cpu --failed-tests", result.stdout)
+        self.assertIn(
+            "ARGS=-j3 --load-average 10 --compute-device=cpu --failed-tests", result.stdout
+        )
         self.assertIn("RESULT scope=framework passed=1", result.stdout)
         self.assertFalse((self.root / "scripts").exists())
 
