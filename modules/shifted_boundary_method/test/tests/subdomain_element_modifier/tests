@@ -13,6 +13,16 @@
                   'occupies the largest area fraction when several grains meet at interior corners.'
   []
 
+  [distributed_surface_mesh]
+    type = RunApp
+    input = 'grain_marking.i'
+    cli_args = 'Mesh/parallel_type=DISTRIBUTED Outputs/exodus=false'
+    recover = false
+    requirement = 'The system shall assign subdomain IDs from grain-boundary loops when the surface '
+                  'mesh is saved from a distributed mesh, which SurfaceMeshBySubdomainBuilder gathers '
+                  'for its In-Out test.'
+  []
+
   [mark_intercepted]
     type = Exodiff
     input = 'grain_marking.i'
@@ -54,16 +64,6 @@
 
   [error_test]
     requirement = 'The system shall throw an error '
-
-    [distributed_surface_mesh]
-      type = RunException
-      input = 'grain_marking.i'
-      cli_args = 'Mesh/parallel_type=DISTRIBUTED'
-      expect_err = 'mesh is distributed'
-      recover = false
-      detail = 'if the SurfaceMeshBySubdomainBuilder surface mesh is distributed, since it requires '
-               'a replicated mesh for its In-Out test.'
-    []
 
     [dim_mismatch]
       type = RunException
