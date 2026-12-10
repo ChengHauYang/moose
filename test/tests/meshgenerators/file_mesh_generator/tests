@@ -46,7 +46,9 @@
     cli_args = 'Outputs/vtk=false Outputs/exodus=true Mesh/parallel_type=default'
     capabilities = 'petsc>=3.12.0 & exodus>=8.0'
     exodiff = '2d_diffusion_iga_out.e'
-    requirement = 'The system shall have the ability to read IsoGeometric Analysis meshes with rational bases and output spline results in ExodusII format.'
+    requirement = 'The system shall read IsoGeometric Analysis meshes with rational bases and output '
+                  'spline results in ExodusII format, preserving constraint rows and element mappings '
+                  'across checkpoint recovery.'
     design = 'meshgenerators/FileMeshGenerator.md'
     issues = '#18768'
   []

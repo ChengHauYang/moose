@@ -9,6 +9,11 @@ The Checkpoint output object is designed to perform
 created contain a complete snapshot of the simulation. These files are required to perform
 restart or recovery operations with a MOOSE-base application.
 
+Meshes with constraint rows or nondefault element mappings also write a mesh supplement next
+to the checkpoint mesh file. It preserves the constraints and mapping information needed to
+recover the same discretization, including rational IGA bases. Replicated meshes use one
+supplement; distributed meshes use one per rank. Keep these files with the rest of the checkpoint.
+
 ## Example Input Syntax
 
 The simplest method for enabling checkpoint files is to use the short-cut syntax
