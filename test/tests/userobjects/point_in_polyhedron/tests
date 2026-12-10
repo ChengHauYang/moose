@@ -90,7 +90,6 @@
     type = 'Exodiff'
     input = 'pca_ray_3d_stl.i'
     exodiff = 'pca_ray_3d_stl_out.e'
-    mesh_mode = REPLICATED # a replicated surface mesh is required for point containment
     recover = false
     requirement = 'The system shall classify points as inside or outside a closed three-dimensional '
                   'linear triangular surface mesh read from an STL file using the default principal '
