@@ -2141,6 +2141,12 @@ NonlinearSystemBase::computeNodalBCsResidual(const std::set<TagID> & tags)
   if (!nbc_warehouse->hasActiveObjects())
     return;
 
+#ifdef MOOSE_KOKKOS_ENABLED
+  // Complete Kokkos ghost additions before host BCs switch to INSERT_VALUES.
+  if (_fe_problem.hasKokkosResidualObjects())
+    closeTaggedVectors(tags);
+#endif
+
   PARALLEL_TRY
   {
     const ConstBndNodeRange & bnd_nodes = _fe_problem.getCurrentAlgebraicBndNodeRange();
@@ -2329,6 +2335,12 @@ NonlinearSystemBase::computeNodalBCsResidualAndJacobian(
   // Return early if there is no nodal kernel
   if (!_nodal_bcs.hasActiveObjects())
     return;
+
+#ifdef MOOSE_KOKKOS_ENABLED
+  // Complete Kokkos ghost additions before host BCs switch to INSERT_VALUES.
+  if (_fe_problem.hasKokkosResidualObjects())
+    closeTaggedVectors(vector_tags);
+#endif
 
   PARALLEL_TRY
   {

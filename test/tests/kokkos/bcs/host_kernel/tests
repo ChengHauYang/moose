@@ -20,4 +20,21 @@
     capabilities = 'kokkos'
     compute_devices = 'cpu cuda xpu'
   []
+  [coupled_rows]
+    type = PetscJacobianTester
+    input = coupled_rows.i
+    run_sim = True
+    requirement = "The Kokkos system shall preserve off-diagonal derivatives of nonlinear nodal boundary conditions after host Jacobian assembly, including ranks without owned boundary rows."
+    capabilities = 'kokkos'
+    compute_devices = 'cpu cuda xpu'
+  []
+  [coupled_rows_together]
+    type = PetscJacobianTester
+    input = coupled_rows.i
+    run_sim = True
+    cli_args = 'Executioner/residual_and_jacobian_together=true'
+    requirement = "The Kokkos system shall preserve coupled nodal boundary derivatives when host residuals and Jacobians are assembled together."
+    capabilities = 'kokkos'
+    compute_devices = 'cpu cuda xpu'
+  []
 []
