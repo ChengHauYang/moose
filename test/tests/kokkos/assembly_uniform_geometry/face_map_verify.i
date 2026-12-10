@@ -17,9 +17,9 @@
     xmin = 0.3
     xmax = 1.5
     ymin = -0.2
-    ymax = 0.7
+    ymax = 1.3
     zmin = 1.0
-    zmax = 1.6
+    zmax = 2.4
   []
 []
 

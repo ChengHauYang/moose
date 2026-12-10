@@ -543,7 +543,7 @@ Assembly::certifyUniformSubdomains()
     _uniform_face_qp_offset[sid].create(ref_elem.n_sides());
     for (const auto side : ref_elem.side_index_range())
     {
-      // Outward unit normal from the reference element — identical API used by
+      // Outward unit normal from the reference element, using the same API as
       // FaceInfo and KokkosMesh for physical elements.
       const Point ref_normal = ref_elem.side_vertex_average_normal(side);
       const Real3 normal(ref_normal(0), ref_normal(1), ref_normal(2));
@@ -571,7 +571,7 @@ Assembly::certifyUniformSubdomains()
         // are needed. This formula is consistent with the general path's xyz
         // computation and avoids any QP-ordering discrepancy.
         Real3 offset;
-        for (unsigned int node = 0; node < num_nodes; ++node)
+        for (const auto node : make_range(num_nodes))
         {
           const auto & rn = ref_elem.point(node);
           const Real3 node_offset(0.5 * (rn(0) + 1.0) * h(0),

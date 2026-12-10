@@ -178,6 +178,7 @@
       type = CSVDiff
       input = 'face_map_verify.i'
       csvdiff = 'face_map_verify_out_face_map_errors_0000.csv'
+      expect_out = 'shares the uniform HEX8 volume and face physical maps of 24 of 24 elements'
       detail = 'offset anisotropic meshes of uniform linear hexahedral elements,'
       capabilities = 'kokkos'
       compute_devices = 'cpu cuda xpu'
@@ -186,6 +187,7 @@
       type = CSVDiff
       input = 'face_map_verify.i'
       csvdiff = 'face_map_verify_quad4_face_map_errors_0000.csv'
+      expect_out = 'shares the uniform QUAD4 volume and face physical maps of 12 of 12 elements'
       cli_args = 'Mesh/gen/dim=2 Mesh/gen/nz=1 Mesh/gen/zmin=0 Mesh/gen/zmax=1 '
                  'Outputs/file_base=face_map_verify_quad4'
       detail = 'offset anisotropic meshes of uniform linear quadrilateral elements, and'
@@ -196,6 +198,7 @@
       type = CSVDiff
       input = 'face_map_verify.i'
       csvdiff = 'face_map_verify_nonuniform_face_map_errors_0000.csv'
+      absent_out = 'shares the uniform'
       cli_args = 'Mesh/gen/bias_x=1.1 Outputs/file_base=face_map_verify_nonuniform'
       detail = 'nonuniform meshes where the uniform cache is not active and both paths agree exactly,'
       capabilities = 'kokkos'
@@ -205,6 +208,7 @@
       type = CSVDiff
       input = 'face_map_verify_mixed.i'
       csvdiff = 'face_map_verify_mixed_out_face_map_errors_0000.csv'
+      expect_out = 'shares the uniform HEX8 volume and face physical maps of 12 of 30 elements'
       detail = 'mixed uniform and nonuniform subdomains where the cached and fallback paths agree.'
       capabilities = 'kokkos'
       compute_devices = 'cpu cuda xpu'
@@ -213,6 +217,7 @@
       type = CSVDiff
       input = 'face_map_verify.i'
       csvdiff = 'face_map_verify_fifth_distributed_face_map_errors_0000.csv'
+      expect_out = 'shares the uniform HEX8 volume and face physical maps of 24 of 24 elements'
       cli_args = 'Executioner/Quadrature/order=FIFTH Outputs/file_base=face_map_verify_fifth_distributed --distributed-mesh'
       min_parallel = 2
       max_parallel = 2
