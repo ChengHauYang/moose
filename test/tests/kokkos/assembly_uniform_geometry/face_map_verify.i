@@ -3,7 +3,7 @@
 # offset, anisotropic box of uniform HEX8 elements certified as uniform, so every
 # face map call exercises the cached path; KokkosFaceMapVerifier compares it against
 # the general path element-by-element and reports the global maximum absolute
-# difference in JxW, outward normal, and physical QP coordinates.
+# difference in inverse Jacobian, JxW, outward normal, and physical QP coordinates.
 # Two-dimensional QUAD4 and mixed uniform/nonuniform variants are exercised via
 # cli_args.
 

@@ -313,18 +313,18 @@ public:
     return _subdomain_uniform.size() && _subdomain_uniform[subdomain];
   }
   /**
-   * Get the shared affine inverse Jacobian for a certified subdomain
+   * Get the shared inverse Jacobian for a certified uniform subdomain
    */
-  KOKKOS_FUNCTION const Real33 & getAffineJacobian(ContiguousSubdomainID subdomain) const
+  KOKKOS_FUNCTION const Real33 & getUniformJacobian(ContiguousSubdomainID subdomain) const
   {
-    return _affine_inv_jacobian[subdomain];
+    return _uniform_inv_jacobian[subdomain];
   }
   /**
-   * Get the shared affine JxW for a certified subdomain and quadrature point
+   * Get the shared JxW for a certified uniform subdomain and quadrature point
    */
-  KOKKOS_FUNCTION Real getAffineJxW(ContiguousSubdomainID subdomain, unsigned int qp) const
+  KOKKOS_FUNCTION Real getUniformJxW(ContiguousSubdomainID subdomain, unsigned int qp) const
   {
-    return _affine_jxw[subdomain][qp];
+    return _uniform_jxw[subdomain][qp];
   }
   /** Get the shared face JxW for a certified uniform subdomain, side, and quadrature point. */
   KOKKOS_FUNCTION Real getUniformFaceJxW(ContiguousSubdomainID subdomain,
@@ -334,15 +334,14 @@ public:
     return _uniform_face_jxw[subdomain][side][qp];
   }
   /** Get the shared outward normal for a certified uniform subdomain and side. */
-  KOKKOS_FUNCTION const Real3 &
-  getUniformFaceNormal(ContiguousSubdomainID subdomain, unsigned int side) const
+  KOKKOS_FUNCTION const Real3 & getUniformFaceNormal(ContiguousSubdomainID subdomain,
+                                                     unsigned int side) const
   {
     return _uniform_face_normal[subdomain][side];
   }
   /** Get a face quadrature point's offset from element node 0. */
-  KOKKOS_FUNCTION const Real3 & getUniformFaceQpOffset(ContiguousSubdomainID subdomain,
-                                                       unsigned int side,
-                                                       unsigned int qp) const
+  KOKKOS_FUNCTION const Real3 &
+  getUniformFaceQpOffset(ContiguousSubdomainID subdomain, unsigned int side, unsigned int qp) const
   {
     return _uniform_face_qp_offset[subdomain][side][qp];
   }
@@ -355,7 +354,7 @@ public:
   KOKKOS_FUNCTION Real33 getJacobian(ElementInfo info, unsigned int qp) const
   {
     if (isUniformSubdomain(info.subdomain))
-      return _affine_inv_jacobian[info.subdomain];
+      return _uniform_inv_jacobian[info.subdomain];
 
     return _jacobian[info.subdomain][getQpOffset(info) + qp];
   }
@@ -368,7 +367,7 @@ public:
   KOKKOS_FUNCTION Real getJxW(ElementInfo info, unsigned int qp) const
   {
     if (isUniformSubdomain(info.subdomain))
-      return _affine_jxw[info.subdomain][qp];
+      return _uniform_jxw[info.subdomain][qp];
 
     return _jxw[info.subdomain][getQpOffset(info) + qp];
   }
@@ -387,7 +386,7 @@ public:
   {
     if (isUniformSubdomain(info.subdomain))
       return kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info.id, 0)) +
-             _affine_qp_offset[info.subdomain][qp];
+             _uniform_qp_offset[info.subdomain][qp];
 
     return _xyz[info.subdomain][getQpOffset(info) + qp];
   }
@@ -597,14 +596,14 @@ private:
    * The reference axes must follow the positively oriented physical x, y, and z axes. The inverse
    * Jacobian and volume JxW depend only on the subdomain and volume qp. Face JxW and outward normal
    * additionally depend on the reference side, while each physical qp is reconstructed from element
-   * node 0 and a subdomain/side/qp offset. This representation is valid only for the volume and face
-   * quadrature rules certified during initialization.
+   * node 0 and a subdomain/side/qp offset. This representation is valid only for the volume and
+   * face quadrature rules certified during initialization.
    */
   ///@{
   Array<bool> _subdomain_uniform;
-  Array<Real33> _affine_inv_jacobian;
-  Array<Array<Real>> _affine_jxw;
-  Array<Array<Real3>> _affine_qp_offset;
+  Array<Real33> _uniform_inv_jacobian;
+  Array<Array<Real>> _uniform_jxw;
+  Array<Array<Real3>> _uniform_qp_offset;
   Array<Array<Array<Real>>> _uniform_face_jxw;
   Array<Array<Real3>> _uniform_face_normal;
   Array<Array<Array<Real3>>> _uniform_face_qp_offset;
@@ -651,10 +650,10 @@ Assembly::computePhysicalMap(const ElementInfo info,
   if (isUniformSubdomain(sid))
   {
     if (jacobian)
-      *jacobian = getAffineJacobian(sid);
+      *jacobian = getUniformJacobian(sid);
 
     if (JxW)
-      *JxW = getAffineJxW(sid, qp);
+      *JxW = getUniformJxW(sid, qp);
 
     if (q_points)
       *q_points = getQPoint(info, qp);
@@ -664,8 +663,8 @@ Assembly::computePhysicalMap(const ElementInfo info,
 
   auto num_nodes = kokkosMesh().getNumNodes(elem_type);
 
-  auto & phi = _map_phi(sid, elem_type);
-  auto & grad_phi = _map_grad_phi(sid, elem_type);
+  const auto & phi = _map_phi(sid, elem_type);
+  const auto & grad_phi = _map_grad_phi(sid, elem_type);
 
   Real33 J;
   Real3 xyz;
@@ -703,12 +702,11 @@ Assembly::computePhysicalMap(const ElementInfo info,
 {
   auto sid = info.subdomain;
   auto eid = info.id;
-  auto elem_type = info.type;
 
   if (isUniformSubdomain(sid))
   {
     if (jacobian)
-      *jacobian = getAffineJacobian(sid);
+      *jacobian = getUniformJacobian(sid);
     if (JxW)
       *JxW = getUniformFaceJxW(sid, side, qp);
     if (q_points)
@@ -719,75 +717,7 @@ Assembly::computePhysicalMap(const ElementInfo info,
     return;
   }
 
-  auto num_nodes = kokkosMesh().getNumNodes(elem_type);
-  auto num_side_nodes = kokkosMesh().getNumNodes(elem_type, side);
-
-  auto & phi = _map_phi_face(sid, elem_type)(side);
-  auto & grad_phi = _map_grad_phi_face(sid, elem_type)(side);
-
-  auto & normal_dx_dxi = _normal_dx_dxi(sid, elem_type)(side);
-  auto & normal_dx_deta = _normal_dx_deta(sid, elem_type)(side);
-
-  Real33 J;
-  Real3 xyz;
-
-  Real3 dxyz_dxi;
-  Real3 dxyz_deta;
-
-  for (unsigned int node = 0; node < num_nodes; ++node)
-  {
-    auto points = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(eid, node));
-
-    if (jacobian)
-      J += grad_phi(node, qp).cartesian_product(points);
-
-    if (JxW || q_points)
-      xyz += phi(node, qp) * points;
-
-    if (normal)
-    {
-      if (_dimension < 3)
-        dxyz_dxi += normal_dx_dxi(node, qp) * points;
-      if (_dimension == 2)
-        dxyz_deta += normal_dx_deta(node, qp) * points;
-    }
-  }
-
-  if (jacobian)
-    *jacobian = J.inverse(_dimension);
-
-  if (q_points)
-    *q_points = xyz;
-
-  if (JxW || (normal && _dimension > 1))
-  {
-    J = 0;
-
-    auto & grad_psi = _map_grad_psi_face(sid, elem_type)(side);
-
-    for (unsigned int node = 0; node < num_side_nodes; ++node)
-    {
-      auto points = kokkosMesh().getNodePoint(kokkosMesh().getContiguousNodeID(info, side, node));
-
-      J += grad_psi(node, qp).cartesian_product(points);
-    }
-  }
-
-  if (JxW)
-    *JxW = ::Kokkos::sqrt((J * J.transpose()).determinant(_dimension - 1)) *
-           _weights_face(sid, elem_type)[side][qp] * coordTransformFactor(sid, xyz);
-
-  if (normal)
-  {
-    if (_dimension == 3)
-      *normal = J.row(0).cross_product(J.row(1));
-    else if (_dimension == 2)
-      *normal = J.row(0).cross_product(dxyz_dxi.cross_product(dxyz_deta));
-    else
-      *normal = side ? dxyz_dxi : -dxyz_dxi;
-
-    *normal *= 1.0 / normal->norm();
-  }
+  computePhysicalMapGeneral(info, side, qp, jacobian, JxW, q_points, normal);
 }
 
 KOKKOS_FUNCTION inline void
@@ -806,11 +736,11 @@ Assembly::computePhysicalMapGeneral(const ElementInfo info,
   auto num_nodes = kokkosMesh().getNumNodes(elem_type);
   auto num_side_nodes = kokkosMesh().getNumNodes(elem_type, side);
 
-  auto & phi = _map_phi_face(sid, elem_type)(side);
-  auto & grad_phi = _map_grad_phi_face(sid, elem_type)(side);
+  const auto & phi = _map_phi_face(sid, elem_type)(side);
+  const auto & grad_phi = _map_grad_phi_face(sid, elem_type)(side);
 
-  auto & normal_dx_dxi = _normal_dx_dxi(sid, elem_type)(side);
-  auto & normal_dx_deta = _normal_dx_deta(sid, elem_type)(side);
+  const auto & normal_dx_dxi = _normal_dx_dxi(sid, elem_type)(side);
+  const auto & normal_dx_deta = _normal_dx_deta(sid, elem_type)(side);
 
   Real33 J;
   Real3 xyz;
@@ -847,7 +777,7 @@ Assembly::computePhysicalMapGeneral(const ElementInfo info,
   {
     J = 0;
 
-    auto & grad_psi = _map_grad_psi_face(sid, elem_type)(side);
+    const auto & grad_psi = _map_grad_psi_face(sid, elem_type)(side);
 
     for (unsigned int node = 0; node < num_side_nodes; ++node)
     {

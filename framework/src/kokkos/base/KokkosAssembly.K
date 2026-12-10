@@ -306,9 +306,9 @@ Assembly::certifyUniformSubdomains()
 {
   // The certificate belongs to the mesh and quadrature of this assembly initialization.
   _subdomain_uniform.destroy();
-  _affine_inv_jacobian.destroy();
-  _affine_jxw.destroy();
-  _affine_qp_offset.destroy();
+  _uniform_inv_jacobian.destroy();
+  _uniform_jxw.destroy();
+  _uniform_qp_offset.destroy();
   _uniform_face_jxw.destroy();
   _uniform_face_normal.destroy();
   _uniform_face_qp_offset.destroy();
@@ -430,8 +430,7 @@ Assembly::certifyUniformSubdomains()
       else
         for (const auto side : ref_elem.side_index_range())
         {
-          if (!face_weights[side].size() ||
-              face_points[side].size() != face_weights[side].size())
+          if (!face_weights[side].size() || face_points[side].size() != face_weights[side].size())
           {
             eligible[sid] = 0;
             break;
@@ -493,26 +492,26 @@ Assembly::certifyUniformSubdomains()
     {
       _subdomain_uniform.create(num_subdomains);
       _subdomain_uniform = false;
-      _affine_inv_jacobian.create(num_subdomains);
-      _affine_jxw.create(num_subdomains);
-      _affine_qp_offset.create(num_subdomains);
+      _uniform_inv_jacobian.create(num_subdomains);
+      _uniform_jxw.create(num_subdomains);
+      _uniform_qp_offset.create(num_subdomains);
       _uniform_face_jxw.create(num_subdomains);
       _uniform_face_normal.create(num_subdomains);
       _uniform_face_qp_offset.create(num_subdomains);
     }
 
-    _affine_inv_jacobian[sid] = inv_j;
+    _uniform_inv_jacobian[sid] = inv_j;
 
     const auto & weights = _weights(sid, elem_type_id);
     const auto & points = _q_points(sid, elem_type_id);
-    _affine_jxw[sid].create(weights.size());
-    _affine_qp_offset[sid].create(points.size());
+    _uniform_jxw[sid].create(weights.size());
+    _uniform_qp_offset[sid].create(points.size());
     for (const auto qp : make_range(weights.size()))
     {
-      _affine_jxw[sid][qp] = det_j * weights[qp];
+      _uniform_jxw[sid][qp] = det_j * weights[qp];
       const auto & xi = points[qp];
       // h is zero beyond the mesh dimension, so those offsets vanish.
-      _affine_qp_offset[sid][qp] =
+      _uniform_qp_offset[sid][qp] =
           Real3(0.5 * (xi(0) + 1.0) * h(0), 0.5 * (xi(1) + 1.0) * h(1), 0.5 * (xi(2) + 1.0) * h(2));
     }
 
@@ -521,52 +520,21 @@ Assembly::certifyUniformSubdomains()
     // would (a) require a valid local element on every rank and (b) introduce
     // cancellation in the offset computation (point - origin).
     //
-    // For a uniform axis-aligned QUAD4 or HEX8 with node 0 at the origin, the
-    // outward normal, face JxW scale factor, and face QP offset from node 0 are
-    // fixed by the libMesh side numbering convention:
+    // The outward unit normal for each side is obtained from the reference element
+    // via side_vertex_average_normal(), which is the same source used by FaceInfo
+    // and KokkosMesh for all physical elements. On axis-aligned QUAD4/HEX8 it
+    // returns exactly +/-1 on one axis and 0 on the others.
     //
-    //  QUAD4 (dim=2):
-    //    side 0: normal (0,-1), JxW scale h(0)/2, tangent axis 0 (xi -> x)
-    //    side 1: normal (1, 0), JxW scale h(1)/2, tangent axis 1 (xi -> y)
-    //    side 2: normal (0, 1), JxW scale h(0)/2, tangent axis 0 (xi -> x)
-    //    side 3: normal (-1,0), JxW scale h(1)/2, tangent axis 1 (xi -> y)
+    // The face JxW scale (reference-weight multiplier) is derived from the normal:
+    // the single non-zero component of the reference normal identifies the normal
+    // axis d_n, and the remaining tangent axes carry the physical half-extents.
+    // For a 2D QUAD4 face the scale is h(d_t)/2; for a 3D HEX8 face it is
+    // h(d_t0)*h(d_t1)/4, where the factors of 2 arise from the reference side
+    // length in each tangent direction.
     //
-    //  HEX8 (dim=3):
-    //    side 0: normal (0,0,-1), JxW scale h(0)*h(1)/4, tangents (0,1) (xi->x, eta->y)
-    //    side 1: normal (0,-1,0), JxW scale h(0)*h(2)/4, tangents (0,2) (xi->x, eta->z)
-    //    side 2: normal (1, 0,0), JxW scale h(1)*h(2)/4, tangents (1,2) (xi->y, eta->z)
-    //    side 3: normal (0, 1,0), JxW scale h(0)*h(2)/4, tangents (0,2) (xi->x, eta->z)
-    //    side 4: normal (-1,0,0), JxW scale h(1)*h(2)/4, tangents (1,2) (xi->y, eta->z)
-    //    side 5: normal (0, 0,1), JxW scale h(0)*h(1)/4, tangents (0,1) (xi->x, eta->y)
-    //
-    // The table is indexed [side][field]: normal (Real3), JxW scale (Real),
-    // normal-axis fixed offset (Real3), tangent axes (unsigned[2]).
-    struct SideInfo
-    {
-      Real3 normal;
-      Real jxw_scale; // multiplied by the reference face weight to give physical JxW
-    };
-    const std::array<SideInfo, 6> side_table = [&]()
-    {
-      if (dim == 2)
-        return std::array<SideInfo, 6>{
-            SideInfo{{0, -1, 0}, 0.5 * h(0)},
-            SideInfo{{1,  0, 0}, 0.5 * h(1)},
-            SideInfo{{0,  1, 0}, 0.5 * h(0)},
-            SideInfo{{-1, 0, 0}, 0.5 * h(1)},
-            SideInfo{},
-            SideInfo{},
-        };
-      else
-        return std::array<SideInfo, 6>{
-            SideInfo{{0,  0, -1}, 0.25 * h(0) * h(1)},
-            SideInfo{{0, -1,  0}, 0.25 * h(0) * h(2)},
-            SideInfo{{1,  0,  0}, 0.25 * h(1) * h(2)},
-            SideInfo{{0,  1,  0}, 0.25 * h(0) * h(2)},
-            SideInfo{{-1, 0,  0}, 0.25 * h(1) * h(2)},
-            SideInfo{{0,  0,  1}, 0.25 * h(0) * h(1)},
-        };
-    }();
+    // This representation is valid only for axis-aligned QUAD4/HEX8 and relies on
+    // the libMesh side numbering convention for those element types, which is
+    // enforced at runtime by KokkosFaceMapVerifier.
 
     const auto & face_weights = _weights_face(sid, elem_type_id);
     const auto num_nodes = ref_elem.n_nodes();
@@ -575,15 +543,27 @@ Assembly::certifyUniformSubdomains()
     _uniform_face_qp_offset[sid].create(ref_elem.n_sides());
     for (const auto side : ref_elem.side_index_range())
     {
-      const auto & si = side_table[side];
-      _uniform_face_normal[sid][side] = si.normal;
+      // Outward unit normal from the reference element — identical API used by
+      // FaceInfo and KokkosMesh for physical elements.
+      const Point ref_normal = ref_elem.side_vertex_average_normal(side);
+      const Real3 normal(ref_normal(0), ref_normal(1), ref_normal(2));
+      _uniform_face_normal[sid][side] = normal;
+
+      // Face JxW scale: product of h/2 for each tangent axis (axes where the
+      // reference normal component is zero). The reference normal has exactly
+      // one non-zero component for axis-aligned QUAD4/HEX8.
+      Real jxw_scale = 1.0;
+      for (const auto d : make_range(dim))
+        if (std::abs(ref_normal(d)) < 0.5)
+          jxw_scale *= 0.5 * h(d);
+
       _uniform_face_jxw[sid][side].create(face_weights[side].size());
       const auto & phi = _map_phi_face(sid, elem_type_id)(side);
       const auto nqp = face_weights[side].size();
       _uniform_face_qp_offset[sid][side].create(nqp);
       for (const auto qp : make_range(nqp))
       {
-        _uniform_face_jxw[sid][side][qp] = si.jxw_scale * face_weights[side][qp];
+        _uniform_face_jxw[sid][side][qp] = jxw_scale * face_weights[side][qp];
         // Compute the face QP offset from element node 0 by interpolating the
         // physical node positions with the volume element shape functions stored
         // in _map_phi_face. For a uniform axis-aligned element, the physical offset
@@ -594,9 +574,9 @@ Assembly::certifyUniformSubdomains()
         for (unsigned int node = 0; node < num_nodes; ++node)
         {
           const auto & rn = ref_elem.point(node);
-          Real3 node_offset(0.5 * (rn(0) + 1.0) * h(0),
-                            0.5 * (rn(1) + 1.0) * h(1),
-                            dim == 3 ? 0.5 * (rn(2) + 1.0) * h(2) : 0.0);
+          const Real3 node_offset(0.5 * (rn(0) + 1.0) * h(0),
+                                  0.5 * (rn(1) + 1.0) * h(1),
+                                  dim == 3 ? 0.5 * (rn(2) + 1.0) * h(2) : 0.0);
           offset += phi(node, qp) * node_offset;
         }
         _uniform_face_qp_offset[sid][side][qp] = offset;
@@ -616,9 +596,9 @@ Assembly::certifyUniformSubdomains()
   if (_subdomain_uniform.size())
   {
     _subdomain_uniform.copyToDevice();
-    _affine_inv_jacobian.copyToDevice();
-    _affine_jxw.copyToDeviceNested();
-    _affine_qp_offset.copyToDeviceNested();
+    _uniform_inv_jacobian.copyToDevice();
+    _uniform_jxw.copyToDeviceNested();
+    _uniform_qp_offset.copyToDeviceNested();
     _uniform_face_jxw.copyToDeviceNested();
     _uniform_face_normal.copyToDeviceNested();
     _uniform_face_qp_offset.copyToDeviceNested();

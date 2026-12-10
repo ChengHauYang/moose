@@ -578,7 +578,7 @@ KOKKOS_FUNCTION inline const Real33 &
 Datum::J(const unsigned int qp)
 {
   if (_shared_physical_map)
-    return _assembly.getAffineJacobian(_elem.subdomain);
+    return _assembly.getUniformJacobian(_elem.subdomain);
 
   if (!isNodal())
     reinitTransform(qp);
@@ -592,7 +592,7 @@ KOKKOS_FUNCTION inline Real
 Datum::JxW(const unsigned int qp)
 {
   if (_shared_physical_map)
-    return _assembly.getAffineJxW(_elem.subdomain, qp);
+    return _assembly.getUniformJxW(_elem.subdomain, qp);
 
   if (!isNodal())
     reinitTransform(qp);
