@@ -29,9 +29,6 @@
 #include "FEProblemBase.h"
 
 #include <utility>
-#include <fstream>
-#include <cstdint>
-#include <filesystem>
 
 // libMesh
 #include "libmesh/bounding_box.h"
@@ -2925,141 +2922,6 @@ MooseMesh::setMeshBase(std::unique_ptr<MeshBase> mesh_base)
   _mesh->allow_remote_element_removal(_allow_remote_element_removal);
 }
 
-namespace
-{
-/// Path of the file that supplements the libMesh checkpoint mesh file with the mesh data that
-/// libMesh CheckpointIO does not store: element mapping types (e.g., rational Bernstein maps of
-/// IGA meshes) and constraint rows. A replicated mesh uses one file written by processor 0; a
-/// distributed mesh uses one file per rank.
-std::filesystem::path
-checkpointSupplementPath(const std::filesystem::path & checkpoint_file,
-                         const bool distributed,
-                         const libMesh::Parallel::Communicator & comm)
-{
-  auto path = checkpoint_file;
-  path += ".supplement";
-  if (distributed)
-    path += "." + std::to_string(comm.size()) + "." + std::to_string(comm.rank());
-  return path;
-}
-
-template <typename T>
-void
-writeBinary(std::ostream & out, const T & value)
-{
-  out.write(reinterpret_cast<const char *>(&value), sizeof(T));
-}
-
-template <typename T>
-T
-readBinary(std::istream & in, const std::filesystem::path & path)
-{
-  T value;
-  in.read(reinterpret_cast<char *>(&value), sizeof(T));
-  if (!in)
-    mooseError("Failed to read the checkpoint mesh supplement '", path, "'");
-  return value;
-}
-
-/// Elements of this rank whose mapping differs from the default mapping of the mesh
-std::vector<const Elem *>
-nondefaultMappingElems(const MeshBase & mesh)
-{
-  std::vector<const Elem *> elems;
-  for (const auto * elem : mesh.element_ptr_range())
-    if (elem->mapping_type() != mesh.default_mapping_type() ||
-        elem->mapping_data() != mesh.default_mapping_data())
-      elems.push_back(elem);
-  return elems;
-}
-
-void
-writeCheckpointSupplement(const MeshBase & mesh, const std::filesystem::path & path)
-{
-  std::ofstream out(path, std::ios::binary);
-  if (!out)
-    mooseError("Failed to open the checkpoint mesh supplement '", path, "' for writing");
-
-  writeBinary<unsigned char>(out, mesh.default_mapping_type());
-  writeBinary<unsigned char>(out, mesh.default_mapping_data());
-  const auto mapped = nondefaultMappingElems(mesh);
-  writeBinary<std::uint64_t>(out, mapped.size());
-  for (const auto * elem : mapped)
-  {
-    writeBinary<dof_id_type>(out, elem->id());
-    writeBinary<unsigned char>(out, elem->mapping_type());
-    writeBinary<unsigned char>(out, elem->mapping_data());
-  }
-
-  const auto & rows = mesh.get_constraint_rows();
-  writeBinary<std::uint64_t>(out, rows.size());
-  for (const auto & [node, row] : rows)
-  {
-    writeBinary<dof_id_type>(out, node->id());
-    writeBinary<std::uint64_t>(out, row.size());
-    for (const auto & [elem_and_node, coef] : row)
-    {
-      writeBinary<dof_id_type>(out, elem_and_node.first->id());
-      writeBinary<unsigned int>(out, elem_and_node.second);
-      writeBinary<Real>(out, coef);
-    }
-  }
-  if (!out)
-    mooseError("Failed to write the checkpoint mesh supplement '", path, "'");
-}
-
-void
-readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
-{
-  std::ifstream in(path, std::ios::binary);
-  if (!in)
-    mooseError("Failed to open the checkpoint mesh supplement '", path, "'");
-
-  // CheckpointIO restores every element with the libMesh default (Lagrange) mapping
-  mesh.set_default_mapping_type(libMesh::ElemMappingType(readBinary<unsigned char>(in, path)));
-  mesh.set_default_mapping_data(readBinary<unsigned char>(in, path));
-  for (auto * elem : mesh.element_ptr_range())
-  {
-    elem->set_mapping_type(mesh.default_mapping_type());
-    elem->set_mapping_data(mesh.default_mapping_data());
-  }
-  const auto n_mapped = readBinary<std::uint64_t>(in, path);
-  for ([[maybe_unused]] const auto i : make_range(n_mapped))
-  {
-    const auto elem_id = readBinary<dof_id_type>(in, path);
-    auto * const elem = mesh.query_elem_ptr(elem_id);
-    if (!elem)
-      mooseError("Element ", elem_id, " from '", path, "' is missing");
-    elem->set_mapping_type(libMesh::ElemMappingType(readBinary<unsigned char>(in, path)));
-    elem->set_mapping_data(readBinary<unsigned char>(in, path));
-  }
-
-  // Constraint rows are keyed by pointer, so later renumbering does not affect them
-  auto & rows = mesh.set_constraint_rows();
-  rows.clear();
-  const auto n_rows = readBinary<std::uint64_t>(in, path);
-  for ([[maybe_unused]] const auto i : make_range(n_rows))
-  {
-    const auto node_id = readBinary<dof_id_type>(in, path);
-    const auto * const node = mesh.query_node_ptr(node_id);
-    if (!node)
-      mooseError("Constrained node ", node_id, " from '", path, "' is missing");
-    auto & row = rows[node];
-    const auto n_entries = readBinary<std::uint64_t>(in, path);
-    for ([[maybe_unused]] const auto j : make_range(n_entries))
-    {
-      const auto elem_id = readBinary<dof_id_type>(in, path);
-      const auto local_node = readBinary<unsigned int>(in, path);
-      const auto coef = readBinary<Real>(in, path);
-      const auto * const elem = mesh.query_elem_ptr(elem_id);
-      if (!elem)
-        mooseError("Constraining element ", elem_id, " from '", path, "' is missing");
-      row.emplace_back(std::make_pair(elem, local_node), coef);
-    }
-  }
-}
-}
-
 void
 MooseMesh::init()
 {
@@ -3091,35 +2953,7 @@ MooseMesh::init()
     // sub-apps need to just build their mesh like normal
     {
       TIME_SECTION("readRecoveredMesh", 2);
-      const auto checkpoint_file = _app.getRestartRecoverFileBase() + MooseApp::checkpointSuffix();
-      const auto supplement =
-          checkpointSupplementPath(checkpoint_file, isDistributedMesh(), comm());
-      const bool have_local_supplement = std::filesystem::exists(supplement);
-      bool have_supplement = have_local_supplement;
-      comm().max(have_supplement);
-
-      // Reading prepares the mesh, which deletes remote elements. Elements that only constrain
-      // ghosted nodes must survive until the constraint rows that keep them ghosted are restored.
-      const bool allow_remote_element_removal = getMesh().allow_remote_element_removal();
-      if (have_supplement)
-        getMesh().allow_remote_element_removal(false);
-
-      getMesh().read(checkpoint_file);
-
-      if (have_supplement)
-      {
-        // Restore the mesh data that libMesh CheckpointIO does not store
-        if (have_local_supplement)
-          readCheckpointSupplement(getMesh(), supplement);
-
-        // The DofMap only applies constraint rows when the mesh's cached global row count, which
-        // libMesh recomputes in update_parallel_id_counts(), is nonzero
-        getMesh().update_parallel_id_counts();
-
-        getMesh().allow_remote_element_removal(allow_remote_element_removal);
-        if (allow_remote_element_removal)
-          getMesh().delete_remote_elements();
-      }
+      getMesh().read(_app.getRestartRecoverFileBase() + MooseApp::checkpointSuffix());
     }
 
     getMesh().allow_renumbering(allow_renumbering_later);
@@ -3143,23 +2977,7 @@ MooseMesh::writeRecoveryFiles(const std::filesystem::path & file_base)
   libMesh::CheckpointIO io(getMesh(), false);
   io.write(file_base);
 
-  // Supplement the checkpoint with the mesh data CheckpointIO does not write, when there is any
-  const auto & mesh = std::as_const(getMesh());
-  bool local_data = !mesh.get_constraint_rows().empty() || !nondefaultMappingElems(mesh).empty();
-  bool any_data = local_data || mesh.default_mapping_type() != libMesh::LAGRANGE_MAP ||
-                  mesh.default_mapping_data() != 0;
-  comm().max(any_data);
-  if (!any_data)
-    return {};
-
-  // A distributed mesh writes one file per rank, a replicated one a single file on processor 0
-  const auto distributed = isDistributedMesh();
-  if (!distributed && processor_id() != 0)
-    return {};
-
-  const auto path = checkpointSupplementPath(file_base, distributed, comm());
-  writeCheckpointSupplement(mesh, path);
-  return {path};
+  return {};
 }
 
 unsigned int

@@ -9,10 +9,11 @@ The Checkpoint output object is designed to perform
 created contain a complete snapshot of the simulation. These files are required to perform
 restart or recovery operations with a MOOSE-base application.
 
-Meshes with constraint rows or nondefault element mappings also write a mesh supplement next
-to the checkpoint mesh file. It preserves the constraints and mapping information needed to
-recover the same discretization, including rational IGA bases. Replicated meshes use one
-supplement; distributed meshes use one per rank. Keep these files with the rest of the checkpoint.
+libMesh checkpoint format 1.8 stores mesh constraint rows, default mappings, and element mapping
+exceptions in the checkpoint mesh files. These are needed to recover the same discretization,
+including rational IGA bases. Build libMesh from the revision pinned by the repository; an older
+installed libMesh does not provide this persistence. Older checkpoints remain readable, but
+missing mapping and constraint data in an older IGA checkpoint cannot be reconstructed.
 
 ## Example Input Syntax
 
