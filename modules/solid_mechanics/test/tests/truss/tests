@@ -1,6 +1,42 @@
 [Tests]
   design = "source/materials/LinearElasticTruss.md source/kernels/StressDivergenceTensorsTruss.md LineElementAction.md"
   issues = "#6789 #2460 #10313 #14304"
+  [ad_truss_jacobian]
+    type = PetscJacobianTester
+    input = ad_truss_jacobian.i
+    # The coupled coefficient equations and geometric truss stiffness introduce O(1e-7) finite-
+    # difference noise in PETSc's Jacobian comparison; all AD entries agree entry-wise.
+    ratio_tol = 1e-6
+    requirement = 'The system shall preserve displacement, temperature, Young''s modulus, and area derivatives through the AD elastic truss material and both-node truss residual assembly.'
+    design = 'source/materials/ADLinearElasticTruss.md source/kernels/ADStressDivergenceTensorsTruss.md'
+    issues = '#33415'
+  []
+  [ad_truss_save_in_error]
+    type = RunException
+    input = ad_truss_jacobian.i
+    cli_args = 'Kernels/solid_x/save_in=react_x'
+    expect_err = "parameter 'Kernels/solid_x/save_in' is private and cannot be set"
+    requirement = 'The AD truss residual kernel shall reject unsupported save_in parameters.'
+    design = 'source/kernels/ADStressDivergenceTensorsTruss.md'
+    issues = '#33415'
+  []
+  [ad_truss_diag_save_in_error]
+    type = RunException
+    input = ad_truss_jacobian.i
+    cli_args = 'Kernels/solid_x/diag_save_in=react_x'
+    expect_err = "parameter 'Kernels/solid_x/diag_save_in' is private and cannot be set"
+    requirement = 'The AD truss residual kernel shall reject unsupported diag_save_in parameters.'
+    design = 'source/kernels/ADStressDivergenceTensorsTruss.md'
+    issues = '#33415'
+  []
+  [ad_truss_action_jacobian]
+    type = PetscJacobianTester
+    input = ad_truss_action_jacobian.i
+    ratio_tol = 1e-7
+    requirement = 'The LineElementAction shall select the AD truss residual assembly when automatic differentiation is requested.'
+    design = 'syntax/Physics/SolidMechanics/LineElement/QuasiStatic/index.md'
+    issues = '#33415'
+  []
   [truss_3d]
     type = 'Exodiff'
     input = 'truss_3d.i'
