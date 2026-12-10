@@ -1,6 +1,6 @@
 [submodule "libmesh"]
     path = libmesh
-    url = https://github.com/ChengHauYang/libmesh.git
+    url = ../../libMesh/libmesh
     ignore = dirty
 [submodule "large_media"]
     path = large_media
