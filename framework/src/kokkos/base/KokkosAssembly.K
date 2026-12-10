@@ -67,8 +67,8 @@ Assembly::init()
   // Initialize quadrature and shape data
 
   initQuadrature();
-  certifyAffineSubdomains();
   initShape();
+  certifyUniformSubdomains();
   cachePhysicalMap();
 }
 
@@ -302,13 +302,16 @@ Assembly::initQuadrature()
 }
 
 void
-Assembly::certifyAffineSubdomains()
+Assembly::certifyUniformSubdomains()
 {
   // The certificate belongs to the mesh and quadrature of this assembly initialization.
-  _subdomain_affine.destroy();
-  _affine_inv_jacobian.destroy();
-  _affine_jxw.destroy();
-  _affine_qp_offset.destroy();
+  _subdomain_uniform.destroy();
+  _uniform_inv_jacobian.destroy();
+  _uniform_jxw.destroy();
+  _uniform_qp_offset.destroy();
+  _uniform_face_jxw.destroy();
+  _uniform_face_normal.destroy();
+  _uniform_face_qp_offset.destroy();
 
   if ((_dimension != 2 && _dimension != 3) || _problem.haveDisplaced() ||
       _problem.adaptivity().isOn())
@@ -403,7 +406,7 @@ Assembly::certifyAffineSubdomains()
     if (elem_type_id == libMesh::invalid_uint)
     {
       elem_type_id = kokkosMesh().getElementTypeID(elem);
-      // A single reference rule is cached per subdomain and element type/p-level.
+      // A single volume and face reference rule is cached per subdomain and element type/p-level.
       const auto & points = _q_points(sid, elem_type_id);
       const auto & weights = _weights(sid, elem_type_id);
       if (!weights.size() || points.size() != weights.size())
@@ -417,6 +420,30 @@ Assembly::certifyAffineSubdomains()
           {
             eligible[sid] = 0;
             break;
+          }
+        }
+
+      const auto & face_points = _q_points_face(sid, elem_type_id);
+      const auto & face_weights = _weights_face(sid, elem_type_id);
+      if (face_points.size() != ref_elem.n_sides() || face_weights.size() != ref_elem.n_sides())
+        eligible[sid] = 0;
+      else
+        for (const auto side : ref_elem.side_index_range())
+        {
+          if (!face_weights[side].size() || face_points[side].size() != face_weights[side].size())
+          {
+            eligible[sid] = 0;
+            break;
+          }
+          for (const auto qp : make_range(face_weights[side].size()))
+          {
+            const auto & xi = face_points[side][qp];
+            if (!std::isfinite(xi(0)) || !std::isfinite(xi(1)) || !std::isfinite(xi(2)) ||
+                !std::isfinite(face_weights[side][qp]))
+            {
+              eligible[sid] = 0;
+              break;
+            }
           }
         }
     }
@@ -461,46 +488,120 @@ Assembly::certifyAffineSubdomains()
     if (!uniform || !(det_j > 0) || !std::isfinite(det_j))
       continue;
 
-    if (!_subdomain_affine.size())
+    if (!_subdomain_uniform.size())
     {
-      _subdomain_affine.create(num_subdomains);
-      _subdomain_affine = false;
-      _affine_inv_jacobian.create(num_subdomains);
-      _affine_jxw.create(num_subdomains);
-      _affine_qp_offset.create(num_subdomains);
+      _subdomain_uniform.create(num_subdomains);
+      _subdomain_uniform = false;
+      _uniform_inv_jacobian.create(num_subdomains);
+      _uniform_jxw.create(num_subdomains);
+      _uniform_qp_offset.create(num_subdomains);
+      _uniform_face_jxw.create(num_subdomains);
+      _uniform_face_normal.create(num_subdomains);
+      _uniform_face_qp_offset.create(num_subdomains);
     }
 
-    _subdomain_affine[sid] = true;
-    _affine_inv_jacobian[sid] = inv_j;
+    _uniform_inv_jacobian[sid] = inv_j;
 
     const auto & weights = _weights(sid, elem_type_id);
     const auto & points = _q_points(sid, elem_type_id);
-    _affine_jxw[sid].create(weights.size());
-    _affine_qp_offset[sid].create(points.size());
+    _uniform_jxw[sid].create(weights.size());
+    _uniform_qp_offset[sid].create(points.size());
     for (const auto qp : make_range(weights.size()))
     {
-      _affine_jxw[sid][qp] = det_j * weights[qp];
+      _uniform_jxw[sid][qp] = det_j * weights[qp];
       const auto & xi = points[qp];
       // h is zero beyond the mesh dimension, so those offsets vanish.
-      _affine_qp_offset[sid][qp] =
+      _uniform_qp_offset[sid][qp] =
           Real3(0.5 * (xi(0) + 1.0) * h(0), 0.5 * (xi(1) + 1.0) * h(1), 0.5 * (xi(2) + 1.0) * h(2));
     }
 
+    // Build the face cache analytically from the globally reduced extents h.
+    // This avoids calling computePhysicalMap() on a representative element, which
+    // would (a) require a valid local element on every rank and (b) introduce
+    // cancellation in the offset computation (point - origin).
+    //
+    // The outward unit normal for each side is obtained from the reference element
+    // via side_vertex_average_normal(), which is the same source used by FaceInfo
+    // and KokkosMesh for all physical elements. On axis-aligned QUAD4/HEX8 it
+    // returns exactly +/-1 on one axis and 0 on the others.
+    //
+    // The face JxW scale (reference-weight multiplier) is derived from the normal:
+    // the single non-zero component of the reference normal identifies the normal
+    // axis d_n, and the remaining tangent axes carry the physical half-extents.
+    // For a 2D QUAD4 face the scale is h(d_t)/2; for a 3D HEX8 face it is
+    // h(d_t0)*h(d_t1)/4, where the factors of 2 arise from the reference side
+    // length in each tangent direction.
+    //
+    // This representation is valid only for axis-aligned QUAD4/HEX8 and relies on
+    // the libMesh side numbering convention for those element types, which is
+    // enforced at runtime by KokkosFaceMapVerifier.
+
+    const auto & face_weights = _weights_face(sid, elem_type_id);
+    const auto num_nodes = ref_elem.n_nodes();
+    _uniform_face_jxw[sid].create(ref_elem.n_sides());
+    _uniform_face_normal[sid].create(ref_elem.n_sides());
+    _uniform_face_qp_offset[sid].create(ref_elem.n_sides());
+    for (const auto side : ref_elem.side_index_range())
+    {
+      // Outward unit normal from the reference element, using the same API as
+      // FaceInfo and KokkosMesh for physical elements.
+      const Point ref_normal = ref_elem.side_vertex_average_normal(side);
+      const Real3 normal(ref_normal(0), ref_normal(1), ref_normal(2));
+      _uniform_face_normal[sid][side] = normal;
+
+      // Face JxW scale: product of h/2 for each tangent axis (axes where the
+      // reference normal component is zero). The reference normal has exactly
+      // one non-zero component for axis-aligned QUAD4/HEX8.
+      Real jxw_scale = 1.0;
+      for (const auto d : make_range(dim))
+        if (std::abs(ref_normal(d)) < 0.5)
+          jxw_scale *= 0.5 * h(d);
+
+      _uniform_face_jxw[sid][side].create(face_weights[side].size());
+      const auto & phi = _map_phi_face(sid, elem_type_id)(side);
+      const auto nqp = face_weights[side].size();
+      _uniform_face_qp_offset[sid][side].create(nqp);
+      for (const auto qp : make_range(nqp))
+      {
+        _uniform_face_jxw[sid][side][qp] = jxw_scale * face_weights[side][qp];
+        // Compute the face QP offset from element node 0 by interpolating the
+        // physical node positions with the volume element shape functions stored
+        // in _map_phi_face. For a uniform axis-aligned element, the physical offset
+        // of node i from node 0 is 0.5*(ref_node_i + 1)*h, so no mesh coordinates
+        // are needed. This formula is consistent with the general path's xyz
+        // computation and avoids any QP-ordering discrepancy.
+        Real3 offset;
+        for (const auto node : make_range(num_nodes))
+        {
+          const auto & rn = ref_elem.point(node);
+          const Real3 node_offset(0.5 * (rn(0) + 1.0) * h(0),
+                                  0.5 * (rn(1) + 1.0) * h(1),
+                                  dim == 3 ? 0.5 * (rn(2) + 1.0) * h(2) : 0.0);
+          offset += phi(node, qp) * node_offset;
+        }
+        _uniform_face_qp_offset[sid][side][qp] = offset;
+      }
+    }
+
+    _subdomain_uniform[sid] = true;
     counts[0] += local_count[sid];
   }
 
   _problem.comm().sum(counts);
   if (counts[0])
-    _problem.console() << "Kokkos assembly shares the affine " << (dim == 2 ? "QUAD4" : "HEX8")
-                       << " volume physical map of " << counts[0] << " of " << counts[1]
+    _problem.console() << "Kokkos assembly shares the uniform " << (dim == 2 ? "QUAD4" : "HEX8")
+                       << " volume and face physical maps of " << counts[0] << " of " << counts[1]
                        << " elements." << std::endl;
 
-  if (_subdomain_affine.size())
+  if (_subdomain_uniform.size())
   {
-    _subdomain_affine.copyToDevice();
-    _affine_inv_jacobian.copyToDevice();
-    _affine_jxw.copyToDeviceNested();
-    _affine_qp_offset.copyToDeviceNested();
+    _subdomain_uniform.copyToDevice();
+    _uniform_inv_jacobian.copyToDevice();
+    _uniform_jxw.copyToDeviceNested();
+    _uniform_qp_offset.copyToDeviceNested();
+    _uniform_face_jxw.copyToDeviceNested();
+    _uniform_face_normal.copyToDeviceNested();
+    _uniform_face_qp_offset.copyToDeviceNested();
   }
 }
 
@@ -866,7 +967,7 @@ Assembly::cachePhysicalMap()
   for (auto subdomain : _mesh.meshSubdomains())
   {
     auto sid = kokkosMesh().getContiguousSubdomainID(subdomain);
-    if (hasSharedAffinePhysicalMap(sid))
+    if (isUniformSubdomain(sid))
       continue;
 
     const auto n_qps = _n_subdomain_qps[sid];
@@ -892,7 +993,7 @@ KOKKOS_FUNCTION void
 Assembly::operator()(const ThreadID tid) const
 {
   auto info = kokkosMesh().getElementInfo(tid);
-  if (hasSharedAffinePhysicalMap(info.subdomain))
+  if (isUniformSubdomain(info.subdomain))
     return;
 
   const auto offset = getQpOffset(info);
