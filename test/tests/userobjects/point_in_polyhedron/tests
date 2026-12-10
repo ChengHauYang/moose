@@ -56,7 +56,6 @@
     type = 'Exodiff'
     input = 'pca_ray_2d.i'
     exodiff = 'pca_ray_2d_out.e'
-    mesh_mode = REPLICATED # a replicated surface mesh is required for point containment
     recover = false
     requirement = 'The system shall classify points as inside or outside a closed two-dimensional '
                   'piecewise-linear curve using the default principal component analysis ray '
@@ -67,7 +66,6 @@
     type = 'Exodiff'
     input = 'pca_ray_2d_msh.i'
     exodiff = 'pca_ray_2d_msh_out.e'
-    mesh_mode = REPLICATED # a replicated surface mesh is required for point containment
     recover = false
     requirement = 'The system shall classify points as inside or outside a closed, non-convex '
                   'two-dimensional piecewise-linear curve read from a file using the default principal '
