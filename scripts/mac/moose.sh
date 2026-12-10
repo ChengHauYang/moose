@@ -87,6 +87,8 @@ Environment overrides:
   METHOD            Build method (default: opt)
   BUILD_JOBS        Parallel compile jobs (default: 3; scripts/mac/harness.conf)
   JOBS              Parallel test jobs (default: 3; scripts/mac/harness.conf)
+  LOAD_LIMIT        Start no new compile/test job at or above this load average
+                    (default: 10; scripts/mac/harness.conf)
   MOOSE_MAC_CCACHE  Set to 'on' to opt into ccache (off by default: it yields no
                     hits on this libMesh/WASP stack and adds ~10% per TU)
   CCACHE_BIN        Explicit ccache binary to use when ccache is opted in
