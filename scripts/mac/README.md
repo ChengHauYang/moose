@@ -66,7 +66,12 @@ Build targets are `framework`, `solid_mechanics`, `shifted_boundary_method`, `un
 Test scopes are `framework-kokkos`, `sczm`, `neml2-aoti`, `neml2`, `all`, or any module (e.g. `solid_mechanics`).
 
 The CLI activates `${MOOSE_CONDA_ENV:-moose}` automatically. You can override `METHOD`,
-`BUILD_JOBS`, `JOBS`, or `MOOSE_CONDA_ENV` in the environment.
+`BUILD_JOBS`, `JOBS`, `LOAD_LIMIT`, or `MOOSE_CONDA_ENV` in the environment.
+
+`make` (`-l`) and the TestHarness (`--load-average`) start no new job while the 1-minute load
+average is at or above `LOAD_LIMIT` (default 10 in `harness.conf`). The checkout lock only
+serializes commands within one checkout; this cap keeps builds and tests from other checkouts or
+agents from oversubscribing the machine together.
 
 ## Results and concurrent commands
 
