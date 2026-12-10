@@ -100,11 +100,13 @@ public:
   }
 
   /**
-   * Get the global indices of the owned DOFs covered by nodal BCs for a matrix tag
-   * @param tag The matrix tag
-   * @returns The global DOF indices
+   * Clear the owned nodal BC rows and prepare their compact value buffers.
+   * @param tags The matrix tags
    */
-  std::vector<dof_id_type> getNodalBCRows(TagID tag) const;
+  void prepareNodalBCsJacobian(const std::set<TagID> & tags);
+
+  /** Insert the compact nodal BC values into the tagged matrices. */
+  void closeNodalBCsJacobian(const std::set<TagID> & tags);
 
   /**
    * Get the FE type ID of a variable

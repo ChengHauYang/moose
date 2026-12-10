@@ -472,12 +472,7 @@ NonlinearSystemBase::computeKokkosNodalBCsJacobian(const std::set<TagID> & tags)
   // values are set.
   closeTaggedMatrices(tags);
 
-  for (auto tag : tags)
-    if (hasMatrix(tag))
-    {
-      auto rows = systems[number()].getNodalBCRows(tag);
-      getMatrix(tag).zero_rows(rows, 0.0);
-    }
+  systems[number()].prepareNodalBCsJacobian(tags);
 
   systems[number()].setActiveMatrixTags(tags);
 
@@ -497,7 +492,7 @@ NonlinearSystemBase::computeKokkosNodalBCsJacobian(const std::set<TagID> & tags)
 
     {
       TIME_SECTION("KokkosCopy", 1);
-      system.sync(Moose::Kokkos::MemcpyType::HOST_TO_DEVICE);
+      system.sync(needed_fe_var_vector_tags, Moose::Kokkos::MemcpyType::HOST_TO_DEVICE);
     }
   }
 
@@ -513,11 +508,13 @@ NonlinearSystemBase::computeKokkosNodalBCsJacobian(const std::set<TagID> & tags)
   {
     TIME_SECTION("KokkosClose", 1);
 
+    systems[number()].closeNodalBCsJacobian(tags);
+    // The compact BC values have already been inserted. Restore solution views without
+    // resubmitting the bulk COO values or copying the read-only solution vectors back.
+    systems[number()].clearActiveMatrixTags();
     for (auto & system : systems.constructedEntries())
       system.sync(Moose::Kokkos::MemcpyType::DEVICE_TO_HOST);
   }
-
-  systems[number()].clearActiveMatrixTags();
 
   for (auto & system : systems.constructedEntries())
   {

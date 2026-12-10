@@ -213,17 +213,21 @@ FESystem::setupNodalBCDofs()
   _nbc_matrix_tag_dof.copyToDeviceNested();
 }
 
-std::vector<dof_id_type>
-FESystem::getNodalBCRows(TagID tag) const
+void
+FESystem::prepareNodalBCsJacobian(const std::set<TagID> & tags)
 {
-  std::vector<dof_id_type> rows;
+  for (const auto tag : tags)
+    if (_system.hasMatrix(tag))
+      _matrices[tag].prepareNodalBCs(_nbc_matrix_tag_dof[tag]);
+  _matrices.copyToDevice();
+}
 
-  if (_nbc_matrix_tag_dof[tag].isAlloc())
-    for (const auto dof : make_range(_num_local_dofs))
-      if (_nbc_matrix_tag_dof[tag][dof])
-        rows.push_back(_local_to_global_dof_index[dof]);
-
-  return rows;
+void
+FESystem::closeNodalBCsJacobian(const std::set<TagID> & tags)
+{
+  for (const auto tag : tags)
+    if (_system.hasMatrix(tag))
+      _matrices[tag].closeNodalBCs();
 }
 
 void

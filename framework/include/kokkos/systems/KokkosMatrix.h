@@ -74,6 +74,12 @@ public:
    */
   void close();
 
+  /** Clear only the owned nodal BC rows, retaining their compact CSR extraction map. */
+  void prepareNodalBCs(const Array<bool> & dofs);
+
+  /** Insert only nodal BC entries, without submitting the full COO buffer again. */
+  void closeNodalBCs();
+
   /**
    * Zero a row
    * @param i The row index local to this process to be zeroed
@@ -144,6 +150,15 @@ private:
    * Flag whether the PETSc matrix is a host matrix
    */
   bool _is_host = false;
+
+  /// Owned BC rows and their offsets into the compact boundary value buffer.
+  Array<PetscInt> _bc_rows;
+  Array<PetscInt> _bc_offsets;
+  /// Indices into the existing CSR values and corresponding global columns.
+  Array<PetscInt> _bc_indices;
+  Array<PetscInt> _bc_columns;
+  /// Compact boundary values transferred from device for PETSc row insertion.
+  Array<PetscScalar> _bc_values;
   /**
    * Flag whether the matrix was allocated
    */
