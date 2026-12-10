@@ -3024,7 +3024,7 @@ readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
     elem->set_mapping_data(mesh.default_mapping_data());
   }
   const auto n_mapped = readBinary<std::uint64_t>(in, path);
-  for (std::uint64_t i = 0; i < n_mapped; ++i)
+  for ([[maybe_unused]] const auto i : make_range(n_mapped))
   {
     const auto elem_id = readBinary<dof_id_type>(in, path);
     auto * const elem = mesh.query_elem_ptr(elem_id);
@@ -3038,7 +3038,7 @@ readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
   auto & rows = mesh.set_constraint_rows();
   rows.clear();
   const auto n_rows = readBinary<std::uint64_t>(in, path);
-  for (std::uint64_t i = 0; i < n_rows; ++i)
+  for ([[maybe_unused]] const auto i : make_range(n_rows))
   {
     const auto node_id = readBinary<dof_id_type>(in, path);
     const auto * const node = mesh.query_node_ptr(node_id);
@@ -3046,7 +3046,7 @@ readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
       mooseError("Constrained node ", node_id, " from '", path, "' is missing");
     auto & row = rows[node];
     const auto n_entries = readBinary<std::uint64_t>(in, path);
-    for (std::uint64_t j = 0; j < n_entries; ++j)
+    for ([[maybe_unused]] const auto j : make_range(n_entries))
     {
       const auto elem_id = readBinary<dof_id_type>(in, path);
       const auto local_node = readBinary<unsigned int>(in, path);
