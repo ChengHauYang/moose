@@ -24,6 +24,7 @@
 #include "FaceInfo.h"
 #include "ElemInfo.h"
 
+#include <cstdint>
 #include <memory> //std::unique_ptr
 #include <filesystem>
 #include <unordered_map>
@@ -2073,6 +2074,9 @@ private:
 
   /// Whether we have p-refinement (whether exclusively p- or hp-refinement)
   bool _doing_p_refinement;
+
+  /// Required supplement sizes in mesh metadata; empty for legacy checkpoints.
+  std::vector<std::uint64_t> & _checkpoint_supplement_sizes;
   /// Maximum p-refinement level of all elements
   unsigned int _max_p_level;
   /// Maximum h-refinement level of all elements

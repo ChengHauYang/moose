@@ -28,6 +28,8 @@
 #include "MooseAppCoordTransform.h"
 #include "FEProblemBase.h"
 
+#include <stdexcept>
+#include <cmath>
 #include <utility>
 #include <fstream>
 #include <cstdint>
@@ -225,6 +227,20 @@ MooseMesh::validParams()
   return params;
 }
 
+namespace
+{
+// Mesh metadata is restored before init(), unlike ordinary restartable solution data.
+std::vector<std::uint64_t> &
+checkpointSupplementSizes(MooseApp & app, const std::string & name)
+{
+  auto value = std::make_unique<RestartableData<std::vector<std::uint64_t>>>(
+      "Mesh/" + name + "/checkpoint_supplement_sizes", nullptr);
+  return dynamic_cast<RestartableData<std::vector<std::uint64_t>> &>(
+             app.registerRestartableData(std::move(value), 0, false, MooseApp::MESH_META_DATA))
+      .set();
+}
+}
+
 MooseMesh::MooseMesh(const InputParameters & parameters)
   : MooseObject(parameters),
     Restartable(this, "Mesh"),
@@ -261,7 +277,8 @@ MooseMesh::MooseMesh(const InputParameters & parameters)
         declareRestartableData<std::map<SubdomainID, Moose::CoordinateSystemType>>("coord_sys")),
     _rz_coord_axis(getParam<MooseEnum>("rz_coord_axis")),
     _coord_system_set(false),
-    _doing_p_refinement(false)
+    _doing_p_refinement(false),
+    _checkpoint_supplement_sizes(checkpointSupplementSizes(_app, name()))
 {
   if (isParamValid("ghosting_patch_size") && (_patch_update_strategy != Moose::Iteration))
     mooseError("Ghosting patch size parameter has to be set in the mesh block "
@@ -329,7 +346,8 @@ MooseMesh::MooseMesh(const MooseMesh & other_mesh)
     _subdomain_id_to_rz_coord_axis(other_mesh._subdomain_id_to_rz_coord_axis),
     _coord_system_set(other_mesh._coord_system_set),
     _provided_coord_blocks(other_mesh._provided_coord_blocks),
-    _doing_p_refinement(other_mesh._doing_p_refinement)
+    _doing_p_refinement(other_mesh._doing_p_refinement),
+    _checkpoint_supplement_sizes(other_mesh._checkpoint_supplement_sizes)
 {
   mooseAssert(other_mesh._moose_mesh_prepared,
               "The mesh being cloned from must already be fully prepared; we rely on that to "
@@ -2943,6 +2961,9 @@ checkpointSupplementPath(const std::filesystem::path & checkpoint_file,
   return path;
 }
 
+// ASCII "MSUP0001" identifies version 1 of the native-binary supplement format.
+constexpr std::uint64_t supplement_version = 0x4d53555030303031;
+
 template <typename T>
 void
 writeBinary(std::ostream & out, const T & value)
@@ -2957,7 +2978,7 @@ readBinary(std::istream & in, const std::filesystem::path & path)
   T value;
   in.read(reinterpret_cast<char *>(&value), sizeof(T));
   if (!in)
-    mooseError("Failed to read the checkpoint mesh supplement '", path, "'");
+    throw std::runtime_error("Failed to read checkpoint mesh supplement: " + path.string());
   return value;
 }
 
@@ -2978,8 +2999,9 @@ writeCheckpointSupplement(const MeshBase & mesh, const std::filesystem::path & p
 {
   std::ofstream out(path, std::ios::binary);
   if (!out)
-    mooseError("Failed to open the checkpoint mesh supplement '", path, "' for writing");
+    throw std::runtime_error("Failed to open checkpoint mesh supplement: " + path.string());
 
+  writeBinary(out, supplement_version);
   writeBinary<unsigned char>(out, mesh.default_mapping_type());
   writeBinary<unsigned char>(out, mesh.default_mapping_data());
   const auto mapped = nondefaultMappingElems(mesh);
@@ -3004,19 +3026,30 @@ writeCheckpointSupplement(const MeshBase & mesh, const std::filesystem::path & p
       writeBinary<Real>(out, coef);
     }
   }
+  out.close();
   if (!out)
-    mooseError("Failed to write the checkpoint mesh supplement '", path, "'");
+    throw std::runtime_error("Failed to write checkpoint mesh supplement: " + path.string());
 }
 
 void
-readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
+readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path, const bool versioned)
 {
   std::ifstream in(path, std::ios::binary);
   if (!in)
-    mooseError("Failed to open the checkpoint mesh supplement '", path, "'");
+    throw std::runtime_error("Failed to open checkpoint mesh supplement: " + path.string());
+  if (versioned && readBinary<std::uint64_t>(in, path) != supplement_version)
+    throw std::runtime_error("Unsupported checkpoint mesh supplement version: " + path.string());
+
+  const auto read_mapping = [&]()
+  {
+    const auto mapping = readBinary<unsigned char>(in, path);
+    if (mapping != libMesh::LAGRANGE_MAP && mapping != libMesh::RATIONAL_BERNSTEIN_MAP)
+      throw std::runtime_error("Invalid checkpoint mesh supplement mapping: " + path.string());
+    return libMesh::ElemMappingType(mapping);
+  };
 
   // CheckpointIO restores every element with the libMesh default (Lagrange) mapping
-  mesh.set_default_mapping_type(libMesh::ElemMappingType(readBinary<unsigned char>(in, path)));
+  mesh.set_default_mapping_type(read_mapping());
   mesh.set_default_mapping_data(readBinary<unsigned char>(in, path));
   for (auto * elem : mesh.element_ptr_range())
   {
@@ -3029,8 +3062,9 @@ readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
     const auto elem_id = readBinary<dof_id_type>(in, path);
     auto * const elem = mesh.query_elem_ptr(elem_id);
     if (!elem)
-      mooseError("Element ", elem_id, " from '", path, "' is missing");
-    elem->set_mapping_type(libMesh::ElemMappingType(readBinary<unsigned char>(in, path)));
+      throw std::runtime_error("Missing mapped element in checkpoint mesh supplement: " +
+                               path.string());
+    elem->set_mapping_type(read_mapping());
     elem->set_mapping_data(readBinary<unsigned char>(in, path));
   }
 
@@ -3043,7 +3077,11 @@ readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
     const auto node_id = readBinary<dof_id_type>(in, path);
     const auto * const node = mesh.query_node_ptr(node_id);
     if (!node)
-      mooseError("Constrained node ", node_id, " from '", path, "' is missing");
+      throw std::runtime_error("Missing constrained node in checkpoint mesh supplement: " +
+                               path.string());
+    if (rows.count(node))
+      throw std::runtime_error("Duplicate constraint in checkpoint mesh supplement: " +
+                               path.string());
     auto & row = rows[node];
     const auto n_entries = readBinary<std::uint64_t>(in, path);
     for ([[maybe_unused]] const auto j : make_range(n_entries))
@@ -3052,11 +3090,14 @@ readCheckpointSupplement(MeshBase & mesh, const std::filesystem::path & path)
       const auto local_node = readBinary<unsigned int>(in, path);
       const auto coef = readBinary<Real>(in, path);
       const auto * const elem = mesh.query_elem_ptr(elem_id);
-      if (!elem)
-        mooseError("Constraining element ", elem_id, " from '", path, "' is missing");
+      if (!elem || local_node >= elem->n_nodes() || !std::isfinite(coef))
+        throw std::runtime_error("Invalid constraint in checkpoint mesh supplement: " +
+                                 path.string());
       row.emplace_back(std::make_pair(elem, local_node), coef);
     }
   }
+  if (in.peek() != std::char_traits<char>::eof())
+    throw std::runtime_error("Trailing data in checkpoint mesh supplement: " + path.string());
 }
 }
 
@@ -3094,9 +3135,42 @@ MooseMesh::init()
       const auto checkpoint_file = _app.getRestartRecoverFileBase() + MooseApp::checkpointSuffix();
       const auto supplement =
           checkpointSupplementPath(checkpoint_file, isDistributedMesh(), comm());
-      const bool have_local_supplement = std::filesystem::exists(supplement);
-      bool have_supplement = have_local_supplement;
+      // Metadata makes required supplements detectable even if every sidecar is missing.
+      // An empty list identifies checkpoints written before this metadata was introduced.
+      const bool versioned = !_checkpoint_supplement_sizes.empty();
+      const auto file_rank = isDistributedMesh() ? processor_id() : 0;
+      bool have_supplement = false;
+      std::string supplement_error;
+      try
+      {
+        const bool exists = std::filesystem::exists(supplement);
+        if (versioned)
+        {
+          if (_checkpoint_supplement_sizes.size() != (isDistributedMesh() ? n_processors() : 1))
+            throw std::runtime_error("Checkpoint mesh supplement partition count mismatch");
+          const auto expected_size = _checkpoint_supplement_sizes[file_rank];
+          have_supplement = expected_size != 0;
+          if (have_supplement &&
+              (!exists || std::filesystem::file_size(supplement) != expected_size))
+            throw std::runtime_error("Missing or incomplete checkpoint mesh supplement: " +
+                                     supplement.string());
+        }
+        else
+          have_supplement = exists;
+      }
+      catch (const std::exception & error)
+      {
+        supplement_error = error.what();
+      }
+      bool failed = !supplement_error.empty();
+      comm().max(failed);
+      if (failed)
+        mooseError("Checkpoint mesh supplement validation failed. ", supplement_error);
+      bool all_have_supplement = have_supplement;
+      comm().min(all_have_supplement);
       comm().max(have_supplement);
+      if (have_supplement && !all_have_supplement)
+        mooseError("Missing checkpoint mesh supplement on one or more ranks");
 
       // Reading prepares the mesh, which deletes remote elements. Elements that only constrain
       // ghosted nodes must survive until the constraint rows that keep them ghosted are restored.
@@ -3109,8 +3183,18 @@ MooseMesh::init()
       if (have_supplement)
       {
         // Restore the mesh data that libMesh CheckpointIO does not store
-        if (have_local_supplement)
-          readCheckpointSupplement(getMesh(), supplement);
+        try
+        {
+          readCheckpointSupplement(getMesh(), supplement, versioned);
+        }
+        catch (const std::exception & error)
+        {
+          supplement_error = error.what();
+        }
+        failed = !supplement_error.empty();
+        comm().max(failed);
+        if (failed)
+          mooseError("Checkpoint mesh supplement validation failed. ", supplement_error);
 
         // The DofMap only applies constraint rows when the mesh's cached global row count, which
         // libMesh recomputes in update_parallel_id_counts(), is nonzero
@@ -3149,17 +3233,38 @@ MooseMesh::writeRecoveryFiles(const std::filesystem::path & file_base)
   bool any_data = local_data || mesh.default_mapping_type() != libMesh::LAGRANGE_MAP ||
                   mesh.default_mapping_data() != 0;
   comm().max(any_data);
+  const auto distributed = isDistributedMesh();
+  _checkpoint_supplement_sizes.assign(distributed ? n_processors() : 1, 0);
   if (!any_data)
     return {};
 
-  // A distributed mesh writes one file per rank, a replicated one a single file on processor 0
-  const auto distributed = isDistributedMesh();
-  if (!distributed && processor_id() != 0)
-    return {};
-
+  // A distributed mesh writes one file per rank, a replicated one a single file on processor 0.
   const auto path = checkpointSupplementPath(file_base, distributed, comm());
-  writeCheckpointSupplement(mesh, path);
-  return {path};
+  std::uint64_t size = 0;
+  std::string error;
+  if (distributed || processor_id() == 0)
+    try
+    {
+      writeCheckpointSupplement(mesh, path);
+      size = std::filesystem::file_size(path);
+    }
+    catch (const std::exception & exception)
+    {
+      error = exception.what();
+    }
+  bool failed = !error.empty();
+  comm().max(failed);
+  if (failed)
+    mooseError("Checkpoint mesh supplement write failed. ", error);
+  if (distributed)
+    comm().allgather(size, _checkpoint_supplement_sizes);
+  else
+  {
+    comm().broadcast(size);
+    _checkpoint_supplement_sizes[0] = size;
+  }
+  return distributed || processor_id() == 0 ? std::vector<std::filesystem::path>{path}
+                                            : std::vector<std::filesystem::path>{};
 }
 
 unsigned int
