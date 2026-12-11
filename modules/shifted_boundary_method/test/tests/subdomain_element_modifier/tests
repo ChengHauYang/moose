@@ -6,7 +6,6 @@
     type = Exodiff
     input = 'grain_marking.i'
     exodiff = 'grain_marking_out.e'
-    mesh_mode = REPLICATED # SurfaceMeshBySubdomainBuilder requires a serial mesh for its In-Out test
     recover = false
     requirement = 'The system shall assign subdomain IDs to a background mesh from grain-boundary '
                   'loops using per-subdomain in-out tests, marking each element with the grain that '
@@ -54,16 +53,6 @@
 
   [error_test]
     requirement = 'The system shall throw an error '
-
-    [distributed_surface_mesh]
-      type = RunException
-      input = 'grain_marking.i'
-      cli_args = 'Mesh/parallel_type=DISTRIBUTED'
-      expect_err = 'mesh is distributed'
-      recover = false
-      detail = 'if the SurfaceMeshBySubdomainBuilder surface mesh is distributed, since it requires '
-               'a replicated mesh for its In-Out test.'
-    []
 
     [dim_mismatch]
       type = RunException

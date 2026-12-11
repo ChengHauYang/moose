@@ -75,6 +75,11 @@ Matrix::destroy()
   _col_idx.destroy();
   _row_ptr.destroy();
   _val.destroy();
+  _bc_rows.destroy();
+  _bc_offsets.destroy();
+  _bc_indices.destroy();
+  _bc_columns.destroy();
+  _bc_values.destroy();
 
   _is_host = false;
   _is_alloc = false;
@@ -90,6 +95,80 @@ Matrix::close()
       MatSetValuesCOO(_petsc_matrix, _is_host ? _val.hostData() : _val.deviceData(), ADD_VALUES));
 
   ::Kokkos::fence();
+}
+
+void
+Matrix::prepareNodalBCs(const Array<bool> & dofs)
+{
+  if (!_bc_offsets.isAlloc())
+  {
+    PetscInt first, end;
+    LibmeshPetscCallQ(MatGetOwnershipRange(_petsc_matrix, &first, &end));
+    std::vector<PetscInt> rows, offsets{0}, indices, columns;
+    if (dofs.isAlloc())
+      for (const auto row : make_range(end - first))
+        if (dofs[row])
+        {
+          rows.push_back(first + row);
+          for (const auto i : make_range(_row_ptr[row], _row_ptr[row + 1]))
+          {
+            indices.push_back(i);
+            columns.push_back(_col_idx[i]);
+          }
+          offsets.push_back(indices.size());
+        }
+
+    _bc_rows.create(rows.size());
+    _bc_offsets.create(offsets.size());
+    _bc_indices.create(indices.size());
+    _bc_columns.create(columns.size());
+    _bc_values.create(indices.size());
+    std::copy(rows.begin(), rows.end(), _bc_rows.hostData());
+    std::copy(offsets.begin(), offsets.end(), _bc_offsets.hostData());
+    std::copy(indices.begin(), indices.end(), _bc_indices.hostData());
+    std::copy(columns.begin(), columns.end(), _bc_columns.hostData());
+    _bc_indices.copyToDevice();
+  }
+
+  // This is collective even when this rank has no BC rows. Row-only elimination preserves
+  // off-diagonal BC couplings and uses the matrix's existing nonzero-pattern policy.
+  LibmeshPetscCallQ(
+      MatZeroRows(_petsc_matrix, _bc_rows.size(), _bc_rows.hostData(), 0., nullptr, nullptr));
+  const auto indices = _bc_indices;
+  const auto values = _val;
+  ::Kokkos::parallel_for(
+      "zero_nodal_bc_values",
+      ::Kokkos::RangePolicy<ExecSpace>(0, indices.size()),
+      KOKKOS_LAMBDA(const unsigned int i) { values[indices[i]] = 0; });
+}
+
+void
+Matrix::closeNodalBCs()
+{
+  const auto indices = _bc_indices;
+  const auto values = _val;
+  const auto boundary_values = _bc_values;
+  ::Kokkos::parallel_for(
+      "gather_nodal_bc_values",
+      ::Kokkos::RangePolicy<ExecSpace>(0, indices.size()),
+      KOKKOS_LAMBDA(const unsigned int i) { boundary_values[i] = values[indices[i]]; });
+  _bc_values.copyToHost();
+
+  for (const auto row : make_range(_bc_rows.size()))
+  {
+    const auto offset = _bc_offsets[row];
+    LibmeshPetscCallQ(MatSetValues(_petsc_matrix,
+                                   1,
+                                   _bc_rows.hostData() + row,
+                                   _bc_offsets[row + 1] - offset,
+                                   _bc_columns.hostData() + offset,
+                                   _bc_values.hostData() + offset,
+                                   ADD_VALUES));
+  }
+
+  // Host nodal BCs may next eliminate rows and require an assembled matrix.
+  LibmeshPetscCallQ(MatAssemblyBegin(_petsc_matrix, MAT_FINAL_ASSEMBLY));
+  LibmeshPetscCallQ(MatAssemblyEnd(_petsc_matrix, MAT_FINAL_ASSEMBLY));
 }
 
 } // namespace Moose::Kokkos

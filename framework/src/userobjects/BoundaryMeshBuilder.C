@@ -128,11 +128,9 @@ BoundaryMeshBuilder::initialSetup()
   // dimension check and the neighbor-based watertightness test are reliable.
   _mesh->prepare_for_use();
 
-  if (!_mesh->is_replicated())
-    mooseError("BoundaryMeshBuilder '",
-               name(),
-               "': the saved boundary mesh is distributed. A serialized/replicated boundary mesh "
-               "is required for point-containment queries.");
+  // Point-containment queries need every element on every rank
+  if (!_mesh->is_serial())
+    _mesh->allgather();
 
   const auto expected_dim_embedding_mesh = _mesh->mesh_dimension() + 1;
   if (_dim_embedding_mesh != expected_dim_embedding_mesh)

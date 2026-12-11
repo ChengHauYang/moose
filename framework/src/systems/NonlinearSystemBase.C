@@ -2141,6 +2141,12 @@ NonlinearSystemBase::computeNodalBCsResidual(const std::set<TagID> & tags)
   if (!nbc_warehouse->hasActiveObjects())
     return;
 
+#ifdef MOOSE_KOKKOS_ENABLED
+  // Complete Kokkos ghost additions before host BCs switch to INSERT_VALUES.
+  if (_fe_problem.hasKokkosResidualObjects())
+    closeTaggedVectors(tags);
+#endif
+
   PARALLEL_TRY
   {
     const ConstBndNodeRange & bnd_nodes = _fe_problem.getCurrentAlgebraicBndNodeRange();
@@ -2188,6 +2194,11 @@ NonlinearSystemBase::postJacobian(const std::set<TagID> & tags)
 void
 NonlinearSystemBase::computeNodalBCsJacobian(const std::set<TagID> & tags)
 {
+#ifdef MOOSE_KOKKOS_ENABLED
+  if (_fe_problem.hasKokkosResidualObjects())
+    computeKokkosNodalBCsJacobian(tags);
+#endif
+
   // We need to close the save_in variables on the aux system before NodalBCBases clear the dofs
   // on boundary nodes
   if (_has_diag_save_in)
@@ -2315,12 +2326,21 @@ NonlinearSystemBase::computeNodalBCsResidualAndJacobian(
 {
 #ifdef MOOSE_KOKKOS_ENABLED
   if (_fe_problem.hasKokkosResidualObjects())
+  {
     computeKokkosNodalBCsResidual(vector_tags);
+    computeKokkosNodalBCsJacobian(matrix_tags);
+  }
 #endif
 
   // Return early if there is no nodal kernel
   if (!_nodal_bcs.hasActiveObjects())
     return;
+
+#ifdef MOOSE_KOKKOS_ENABLED
+  // Complete Kokkos ghost additions before host BCs switch to INSERT_VALUES.
+  if (_fe_problem.hasKokkosResidualObjects())
+    closeTaggedVectors(vector_tags);
+#endif
 
   PARALLEL_TRY
   {

@@ -100,6 +100,15 @@ public:
   }
 
   /**
+   * Clear the owned nodal BC rows and prepare their compact value buffers.
+   * @param tags The matrix tags
+   */
+  void prepareNodalBCsJacobian(const std::set<TagID> & tags);
+
+  /** Insert the compact nodal BC values into the tagged matrices. */
+  void closeNodalBCsJacobian(const std::set<TagID> & tags);
+
+  /**
    * Get the FE type ID of a variable
    * @param var The variable number
    * @returns The FE type ID

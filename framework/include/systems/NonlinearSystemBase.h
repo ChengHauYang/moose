@@ -865,6 +865,12 @@ protected:
    */
 #ifdef MOOSE_KOKKOS_ENABLED
   void computeKokkosJacobian(const std::set<TagID> & tags);
+
+  /**
+   * Apply the Jacobian of Kokkos nodal BCs, replacing the rows of the BC DOFs. This must be called
+   * after all other contributions have been added to the matrices.
+   */
+  void computeKokkosNodalBCsJacobian(const std::set<TagID> & tags);
 #endif
 
   void computeDiracContributions(const std::set<TagID> & vector_tags,

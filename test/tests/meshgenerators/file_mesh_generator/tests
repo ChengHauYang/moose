@@ -42,12 +42,13 @@
   [./exodus_iga_exodiff]
     type = Exodiff
     input = '2d_diffusion_iga.i'
-    cli_args = 'Outputs/vtk=false Outputs/exodus=true'
-    expect_out = 'Solve Converged'
-    recover = false
+    # Without VTK output the mesh type can follow the TestHarness mesh mode
+    cli_args = 'Outputs/vtk=false Outputs/exodus=true Mesh/parallel_type=default'
     capabilities = 'petsc>=3.12.0 & exodus>=8.0'
     exodiff = '2d_diffusion_iga_out.e'
-    requirement = 'The system shall have the ability to read IsoGeometric Analysis meshes with rational bases and output spline results in ExodusII format.'
+    requirement = 'The system shall read IsoGeometric Analysis meshes with rational bases and output '
+                  'spline results in ExodusII format, preserving constraint rows and element mappings '
+                  'across checkpoint recovery.'
     design = 'meshgenerators/FileMeshGenerator.md'
     issues = '#18768'
   []
@@ -268,5 +269,94 @@
     requirement = 'The system shall have the ability to load the mesh from checkpoint files.'
     design = 'meshgenerators/FileMeshGenerator.md'
     issues = '#16192 #27240'
+  []
+  [checkpoint_supplement]
+    requirement = 'The system shall validate checkpoint mesh supplements before recovery'
+    design = 'outputs/Checkpoint.md'
+    issues = '#18768'
+    recover = false
+    capabilities = 'petsc>=3.12.0 & exodus>=8.0'
+    [clean]
+      type = RunCommand
+      command = 'python3 checkpoint_supplement_fault.py clean'
+      detail = 'by removing checkpoints from previous test modes,'
+    []
+    [generate]
+      type = RunApp
+      prereq = 'checkpoint_supplement/clean'
+      input = '2d_diffusion_iga.i'
+      cli_args = 'Outputs/vtk=false Mesh/parallel_type=default Outputs/checkpoint=true Outputs/file_base=supplement_source --test-checkpoint-half-transient'
+      detail = 'by producing a checkpoint with rational mapping and constraint data,'
+    []
+    [missing_all_prepare]
+      type = RunCommand
+      command = 'python3 checkpoint_supplement_fault.py missing_all'
+      prereq = 'checkpoint_supplement/generate'
+      detail = 'by preparing a damaged checkpoint when every supplement is missing,'
+    []
+    [missing_all]
+      type = RunException
+      input = '2d_diffusion_iga.i'
+      cli_args = 'Outputs/vtk=false Mesh/parallel_type=default Outputs/file_base=supplement_missing_all --recover supplement_missing_all_cp/0001'
+      prereq = 'checkpoint_supplement/missing_all_prepare'
+      expect_err = 'Checkpoint mesh supplement validation failed'
+      detail = 'and reporting an error when every supplement is missing.'
+    []
+    [missing_rank_prepare]
+      type = RunCommand
+      command = 'python3 checkpoint_supplement_fault.py missing_rank'
+      prereq = 'checkpoint_supplement/generate'
+      detail = 'by preparing a damaged checkpoint when a rank is missing its supplement,'
+    []
+    [missing_rank]
+      type = RunException
+      input = '2d_diffusion_iga.i'
+      cli_args = 'Outputs/vtk=false Mesh/parallel_type=default Outputs/file_base=supplement_missing_rank --recover supplement_missing_rank_cp/0001'
+      prereq = 'checkpoint_supplement/missing_rank_prepare'
+      expect_err = 'Checkpoint mesh supplement validation failed'
+      detail = 'and reporting an error when a rank is missing its supplement.'
+    []
+    [truncated_prepare]
+      type = RunCommand
+      command = 'python3 checkpoint_supplement_fault.py truncated'
+      prereq = 'checkpoint_supplement/generate'
+      detail = 'by preparing a damaged checkpoint when a supplement is truncated,'
+    []
+    [truncated]
+      type = RunException
+      input = '2d_diffusion_iga.i'
+      cli_args = 'Outputs/vtk=false Mesh/parallel_type=default Outputs/file_base=supplement_truncated --recover supplement_truncated_cp/0001'
+      prereq = 'checkpoint_supplement/truncated_prepare'
+      expect_err = 'Checkpoint mesh supplement validation failed'
+      detail = 'and reporting an error when a supplement is truncated.'
+    []
+    [version_prepare]
+      type = RunCommand
+      command = 'python3 checkpoint_supplement_fault.py version'
+      prereq = 'checkpoint_supplement/generate'
+      detail = 'by preparing a damaged checkpoint when a supplement has an unsupported version,'
+    []
+    [version]
+      type = RunException
+      input = '2d_diffusion_iga.i'
+      cli_args = 'Outputs/vtk=false Mesh/parallel_type=default Outputs/file_base=supplement_version --recover supplement_version_cp/0001'
+      prereq = 'checkpoint_supplement/version_prepare'
+      expect_err = 'Checkpoint mesh supplement validation failed'
+      detail = 'and reporting an error when a supplement has an unsupported version.'
+    []
+    [constraint_prepare]
+      type = RunCommand
+      command = 'python3 checkpoint_supplement_fault.py constraint'
+      prereq = 'checkpoint_supplement/generate'
+      detail = 'by preparing a same-size supplement with a nonfinite constraint coefficient,'
+    []
+    [constraint]
+      type = RunException
+      input = '2d_diffusion_iga.i'
+      cli_args = 'Outputs/vtk=false Mesh/parallel_type=default Outputs/file_base=supplement_constraint --recover supplement_constraint_cp/0001'
+      prereq = 'checkpoint_supplement/constraint_prepare'
+      expect_err = 'Checkpoint mesh supplement validation failed'
+      detail = 'and reporting an error when constraint data are invalid on one rank.'
+    []
   []
 []

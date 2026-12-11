@@ -214,6 +214,23 @@ FESystem::setupNodalBCDofs()
 }
 
 void
+FESystem::prepareNodalBCsJacobian(const std::set<TagID> & tags)
+{
+  for (const auto tag : tags)
+    if (_system.hasMatrix(tag))
+      _matrices[tag].prepareNodalBCs(_nbc_matrix_tag_dof[tag]);
+  _matrices.copyToDevice();
+}
+
+void
+FESystem::closeNodalBCsJacobian(const std::set<TagID> & tags)
+{
+  for (const auto tag : tags)
+    if (_system.hasMatrix(tag))
+      _matrices[tag].closeNodalBCs();
+}
+
+void
 FESystem::getNodalBCDofs(const NodalBCBase * nbc, Array<bool> & dofs)
 {
   if (!dofs.isAlloc())
