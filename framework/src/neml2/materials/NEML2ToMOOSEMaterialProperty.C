@@ -24,6 +24,7 @@ registerNEML2ToMOOSEMaterialProperty(RankTwoTensor);
 registerNEML2ToMOOSEMaterialProperty(RankFourTensor);
 registerNEML2ToMOOSEMaterialProperty(RealEigenVector);
 registerNEML2ToMOOSEMaterialProperty(RealEigenMatrix);
+registerNEML2ToMOOSEMaterialProperty(BlockDiagonalMatrix);
 
 template <typename T>
 InputParameters
@@ -53,7 +54,8 @@ NEML2ToMOOSEMaterialProperty<T>::validParams()
 template <typename T>
 NEML2ToMOOSEMaterialProperty<T>::NEML2ToMOOSEMaterialProperty(const InputParameters & params)
   : Material(params),
-    NEML2OutputInterface(params, *this)
+    NEML2OutputInterface(params, *this),
+    VariableSizeMaterialPropertiesInterface(params)
 #ifdef NEML2_ENABLED
     ,
     _prop(declareProperty<T>(getParam<MaterialPropertyName>("to_moose"))),
@@ -66,7 +68,31 @@ NEML2ToMOOSEMaterialProperty<T>::NEML2ToMOOSEMaterialProperty(const InputParamet
   NEML2Utils::assertNEML2Enabled();
 #ifdef NEML2_ENABLED
   requestNEML2OutputDevice(at::Device(at::kCPU));
-  if constexpr (is_eigen)
+  if (isParamValid("neml2_input_derivative"))
+  {
+    const auto & y = getParam<std::string>("from_neml2");
+    const auto & x = getParam<std::string>("neml2_input_derivative");
+    const auto layout = _execute_neml2_model.derivativeLayout(y, x);
+    std::string type;
+    if constexpr (std::is_same_v<T, RealEigenVector>)
+      type = "RealEigenVector";
+    else if constexpr (std::is_same_v<T, RealEigenMatrix>)
+      type = "RealEigenMatrix";
+    else
+      type = MooseUtils::prettyCppType<T>();
+    if (layout.sub_batched && type != layout.mooseType())
+      paramError("neml2_input_derivative",
+                 "The derivative of '",
+                 y,
+                 "' with respect to '",
+                 x,
+                 "' has the '",
+                 layout.form,
+                 "' block form and must be retrieved with NEML2ToMOOSE",
+                 layout.mooseType(),
+                 "MaterialProperty.");
+  }
+  if constexpr (is_variable_size)
   {
     const auto & y = getParam<std::string>("from_neml2");
     if (isParamValid("neml2_parameter_derivative"))
@@ -78,6 +104,7 @@ NEML2ToMOOSEMaterialProperty<T>::NEML2ToMOOSEMaterialProperty(const InputParamet
           _execute_neml2_model.derivativeLayout(y, getParam<std::string>("neml2_input_derivative"));
       _rows = layout.rows;
       _cols = layout.cols;
+      _sites = layout.sites;
       _entry_ndim = layout.ndim;
     }
     else
@@ -95,7 +122,9 @@ template <typename T>
 void
 NEML2ToMOOSEMaterialProperty<T>::setZero(T & v) const
 {
-  if constexpr (std::is_same_v<T, RealEigenMatrix>)
+  if constexpr (std::is_same_v<T, BlockDiagonalMatrix>)
+    v.setZero(_sites, _rows / _sites, _cols);
+  else if constexpr (std::is_same_v<T, RealEigenMatrix>)
     v.setZero(_rows, _cols);
   else if constexpr (std::is_same_v<T, RealEigenVector>)
     v.setZero(_rows * _cols);
@@ -104,13 +133,35 @@ NEML2ToMOOSEMaterialProperty<T>::setZero(T & v) const
 
 #ifdef NEML2_ENABLED
 template <typename T>
+std::size_t
+NEML2ToMOOSEMaterialProperty<T>::getVectorPropertySize(const MaterialPropertyName & prop_name) const
+{
+  if constexpr (std::is_same_v<T, RealEigenVector>)
+    return _rows * _cols;
+  else
+    return VariableSizeMaterialPropertiesInterface::getVectorPropertySize(prop_name);
+}
+
+template <typename T>
+std::pair<std::size_t, std::size_t>
+NEML2ToMOOSEMaterialProperty<T>::getMatrixPropertySize(const MaterialPropertyName & prop_name) const
+{
+  if constexpr (std::is_same_v<T, RealEigenMatrix>)
+    return {_rows, _cols};
+  else if constexpr (std::is_same_v<T, BlockDiagonalMatrix>)
+    return {_rows, _sites * _cols};
+  else
+    return VariableSizeMaterialPropertiesInterface::getMatrixPropertySize(prop_name);
+}
+
+template <typename T>
 void
 NEML2ToMOOSEMaterialProperty<T>::initQpStatefulProperties()
 {
   // Give a variable-size property its size, so that its old value can be gathered both at the
   // initial evaluation and on elements activated later. MOOSE initializes twice during setup; by
   // the second time the property may hold its initial condition, which must be kept.
-  if constexpr (is_eigen)
+  if constexpr (is_variable_size)
     if (_prop[_qp].size() == 0)
       setZero(_prop[_qp]);
 }
@@ -197,7 +248,7 @@ NEML2ToMOOSEMaterialProperty<T>::computeProperties()
   if (!_value.defined())
   {
     for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
-      if constexpr (is_eigen)
+      if constexpr (is_variable_size)
         setZero(_prop[_qp]);
       else
         MathUtils::mooseSetToZero(_prop[_qp]);
@@ -207,7 +258,7 @@ NEML2ToMOOSEMaterialProperty<T>::computeProperties()
   // The retrieved tensor is (*batch, *entry), or (*entry) when it does not depend on the batch; the
   // latter is shared by every quadrature point. An entry is contiguous and row-major.
   int64_t entry_ndim, entry_size;
-  if constexpr (is_eigen)
+  if constexpr (is_variable_size)
   {
     entry_ndim = _entry_ndim;
     entry_size = _rows * _cols;
@@ -254,10 +305,15 @@ template <typename T>
 void
 NEML2ToMOOSEMaterialProperty<T>::copyEntry(const Real * const src, T & dest) const
 {
-  if constexpr (std::is_same_v<T, RealEigenMatrix>)
+  if constexpr (std::is_same_v<T, BlockDiagonalMatrix>)
+  {
+    setZero(dest);
+    std::copy(src, src + dest.size(), dest.data());
+  }
+  else if constexpr (std::is_same_v<T, RealEigenMatrix>)
     dest = Eigen::Map<const Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
         src, _rows, _cols);
-  else if constexpr (is_eigen)
+  else if constexpr (is_variable_size)
     dest = Eigen::Map<const RealEigenVector>(src, _rows * _cols);
   else
     NEML2Utils::copyBlobToMOOSEData<T>(src, dest);

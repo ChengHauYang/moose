@@ -11,14 +11,18 @@
 
 #include "NEML2Utils.h"
 #include "NEML2OutputInterface.h"
+#include "BlockDiagonalMatrix.h"
 #include "Material.h"
 #include "SymmetricRankTwoTensor.h"
 #include "SymmetricRankFourTensor.h"
+#include "VariableSizeMaterialPropertiesInterface.h"
 
 // at::Tensor is available via NEML2Utils.h (which includes ATen) when NEML2 is enabled.
 
 template <typename T>
-class NEML2ToMOOSEMaterialProperty : public Material, public NEML2OutputInterface
+class NEML2ToMOOSEMaterialProperty : public Material,
+                                     public NEML2OutputInterface,
+                                     public VariableSizeMaterialPropertiesInterface
 {
 public:
   static InputParameters validParams();
@@ -28,6 +32,10 @@ public:
 #ifdef NEML2_ENABLED
   void initialSetup() override;
   void computeProperties() override;
+
+  std::size_t getVectorPropertySize(const MaterialPropertyName & prop_name) const override;
+  std::pair<std::size_t, std::size_t>
+  getMatrixPropertySize(const MaterialPropertyName & prop_name) const override;
 
 protected:
   void initQpStatefulProperties() override;
@@ -42,13 +50,16 @@ protected:
   const std::vector<BoundaryName> & _evaluated_boundaries;
 
   /// Whether T holds a sub-batched NEML2 output or derivative
-  static constexpr bool is_eigen =
-      std::is_same_v<T, RealEigenVector> || std::is_same_v<T, RealEigenMatrix>;
+  static constexpr bool is_variable_size = std::is_same_v<T, RealEigenVector> ||
+                                           std::is_same_v<T, RealEigenMatrix> ||
+                                           std::is_same_v<T, BlockDiagonalMatrix>;
 
   /// Rows and columns of a sub-batched output (a column of _rows values) or derivative block (see
   /// NEML2DerivativeLayout)
   int64_t _rows = 1;
   int64_t _cols = 1;
+  /// Number of blocks of a BlockDiagonalMatrix, each _rows / _sites x _cols
+  int64_t _sites = 1;
   /// Number of axes of a sub-batched output or derivative block per batch entry
   int64_t _entry_ndim = 0;
 
@@ -72,3 +83,4 @@ DefineNEML2ToMOOSEMaterialPropertyAlias(RankFourTensor, RankFourTensor);
 // Sub-batched NEML2 output or derivative (see NEML2DerivativeLayout)
 DefineNEML2ToMOOSEMaterialPropertyAlias(RealEigenVector, RealEigenVector);
 DefineNEML2ToMOOSEMaterialPropertyAlias(RealEigenMatrix, RealEigenMatrix);
+DefineNEML2ToMOOSEMaterialPropertyAlias(BlockDiagonalMatrix, BlockDiagonalMatrix);

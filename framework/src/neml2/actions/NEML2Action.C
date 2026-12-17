@@ -1009,8 +1009,8 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
     // An optional third element aliases the derivative to a custom material property name.
     const auto deriv_name = derivativeName(derivs[i]);
 
-    // A derivative involving a sub-batched variable is a RealEigenVector or RealEigenMatrix laid
-    // out by its block form, which NEML2 reports (see NEML2DerivativeLayout).
+    // A derivative involving a sub-batched variable has a variable-size type that follows from its
+    // block form, which NEML2 reports (see NEML2DerivativeLayout).
     if (neml2DerivativeIsSubBatched(model, y, x))
     {
       const auto layout = neml2DerivativeLayout(model, y, x);
@@ -1025,8 +1025,7 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
                    ":",
                    x,
                    ").");
-      const auto mtype = layout.row_axes && layout.col_axes ? "RealEigenMatrix" : "RealEigenVector";
-      _derivs.push_back({deriv_name, y, x, mtype});
+      _derivs.push_back({deriv_name, y, x, layout.mooseType()});
       continue;
     }
 

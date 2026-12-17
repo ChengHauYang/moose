@@ -348,8 +348,19 @@ struct NEML2DerivativeLayout
   /// independently of the extents, so that a one-site model keeps its MOOSE type)
   bool row_axes = false;
   bool col_axes = false;
+  /// Number of sites of the output
+  int64_t sites = 1;
+  /// Whether either side is sub-batched
+  bool sub_batched = false;
   /// Number of axes of NEML2's per-entry block (sub-batch and base axes of both sides)
   std::size_t ndim = 0;
+
+  /// The MOOSE material property type that holds the block:
+  ///  - BlockDiagonalMatrix for a "paired" block with a non-scalar base on either side, i.e.
+  ///    one (rows / sites) x cols block per site,
+  ///  - RealEigenMatrix if it has both row and column axes,
+  ///  - RealEigenVector otherwise, including the diagonal of a "paired" block of scalars.
+  std::string mooseType() const;
 };
 
 /// Whether the derivative of output \p y with respect to input \p x involves a sub-batched variable

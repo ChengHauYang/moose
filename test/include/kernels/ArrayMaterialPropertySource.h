@@ -10,12 +10,18 @@
 #pragma once
 
 #include "ArrayKernel.h"
+#include "BlockDiagonalMatrix.h"
 
 /**
  * Source term -s for an array variable u, with s a RealEigenVector material property. The
- * Jacobian comes from material properties holding ds/du, either a RealEigenVector (each component
- * depends only on the same component of u) or a RealEigenMatrix (components coupled), and ds/dv
- * (RealEigenVector) for each coupled standard variable v.
+ * Jacobian comes from material properties holding
+ *  - ds/du: a RealEigenVector (each component depends only on the same component of u), a
+ *    BlockDiagonalMatrix (components coupled within each site) or a RealEigenMatrix (all components
+ *    coupled),
+ *  - ds/dv (RealEigenVector) for each coupled standard variable v,
+ *  - ds/dw (BlockDiagonalMatrix or RealEigenMatrix) for each coupled array variable w.
+ *
+ * It is an example of a kernel that uses block-diagonal derivatives: it requests them by type.
  */
 class ArrayMaterialPropertySource : public ArrayKernel
 {
@@ -32,11 +38,26 @@ protected:
   /// The source
   const MaterialProperty<RealEigenVector> & _source;
 
-  /// ds/du as a vector (component-wise) or a matrix (components coupled); exactly one is set
-  const MaterialProperty<RealEigenVector> * const _dsource_du_vector;
-  const MaterialProperty<RealEigenMatrix> * const _dsource_du_matrix;
+  /// A derivative with respect to an array variable; exactly one form is set
+  struct Derivative
+  {
+    const MaterialProperty<RealEigenVector> * vector = nullptr;
+    const MaterialProperty<BlockDiagonalMatrix> * blocks = nullptr;
+    const MaterialProperty<RealEigenMatrix> * matrix = nullptr;
+  };
+  Derivative getDerivative(const MaterialPropertyName & name);
+
+  /// The full matrix of \p d at the current quadrature point, which must have \p cols columns
+  RealEigenMatrix dense(const Derivative & d, unsigned int cols) const;
+
+  /// ds/du
+  const Derivative _dsource_du;
 
   /// Coupled standard variable numbers and ds/dv for each
   std::vector<unsigned int> _v_vars;
   std::vector<const MaterialProperty<RealEigenVector> *> _dsource_dv;
+
+  /// Coupled array variable numbers and ds/dw for each
+  std::vector<unsigned int> _w_vars;
+  std::vector<Derivative> _dsource_dw;
 };
