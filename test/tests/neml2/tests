@@ -1091,6 +1091,27 @@
       valgrind = none
     []
   []
+  [sub_batch_moving]
+    requirement = 'The framework shall evolve a sub-batched NEML2 state on a block that elements join during the simulation, with the state of the joining elements starting at zero, when the state is'
+    [property]
+      detail = 'carried as a stateful material property, or'
+      type = CSVDiff
+      input = 'sub_batch_moving.i'
+      csvdiff = 'sub_batch_moving_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [managed]
+      detail = 'advanced by the NEML2 model executor.'
+      type = CSVDiff
+      input = 'sub_batch_moving.i'
+      cli_args = 'NEML2/all/manage_state_advance=true'
+      prereq = 'sub_batch_moving/property'
+      csvdiff = 'sub_batch_moving_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
   [sub_batch_derivatives]
     requirement = 'The framework shall provide the derivatives of a NEML2 model with sub-batched variables, as RealEigenVector or RealEigenMatrix material properties laid out by the block form NEML2 reports, with a sub-batched input supplied by an array variable, such that the Jacobian is correct for'
     [eager]

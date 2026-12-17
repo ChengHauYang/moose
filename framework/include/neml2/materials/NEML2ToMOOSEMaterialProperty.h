@@ -30,7 +30,7 @@ public:
   void computeProperties() override;
 
 protected:
-  void initQpStatefulProperties() override {}
+  void initQpStatefulProperties() override;
 
   /// Emitted material property
   MaterialProperty<T> & _prop;

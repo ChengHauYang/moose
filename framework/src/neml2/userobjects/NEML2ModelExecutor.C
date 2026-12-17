@@ -295,13 +295,6 @@ NEML2ModelExecutor::reshapeSubBatchedInputs()
     const auto shape = inputEntryShape(i);
     const auto l = std::accumulate(shape.begin(), shape.end(), int64_t(1), std::multiplies<>());
     auto & val = it->second;
-    // At the initial evaluation an old RealEigenVector property is still empty; like a plain old
-    // value, it starts at zero.
-    if (_t_step == 0 && val.dim() == 2 && val.size(1) == 0)
-    {
-      val = at::zeros(shape, val.options());
-      continue;
-    }
     if (val.dim() != 2 || val.size(1) != l)
       mooseError("NEML2 input '",
                  in_names[i],
@@ -964,17 +957,16 @@ NEML2ModelExecutor::remapState()
   };
 
   const auto & input_names = model().input_names();
-  const auto & input_shapes = model().input_base_shapes();
   const auto new_batch_size = _batch_index_generator.getBatchIndex();
   for (auto & [name, state] : _state_vars)
   {
     const auto name_it = std::find(input_names.begin(), input_names.end(), name);
     mooseAssert(name_it != input_names.end(), "State variable is not a model input");
-    const auto base_ndim =
-        static_cast<int64_t>(input_shapes[std::distance(input_names.begin(), name_it)].size());
-    if (state.dim() == base_ndim)
+    const auto entry_ndim = static_cast<int64_t>(
+        inputEntryShape(std::distance(input_names.begin(), name_it)).size());
+    if (state.dim() == entry_ndim)
       continue;
-    mooseAssert(state.dim() == base_ndim + 1, "State variable has an unexpected batch shape");
+    mooseAssert(state.dim() == entry_ndim + 1, "State variable has an unexpected batch shape");
 
     const auto old_batch_size = state.size(0);
     auto sizes = state.sizes().vec();

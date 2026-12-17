@@ -100,6 +100,18 @@ NEML2ToMOOSEMaterialProperty<T>::setZero(T & v) const
 #ifdef NEML2_ENABLED
 template <typename T>
 void
+NEML2ToMOOSEMaterialProperty<T>::initQpStatefulProperties()
+{
+  // Give a variable-size property its size, so that its old value can be gathered both at the
+  // initial evaluation and on elements activated later. MOOSE initializes twice during setup; by
+  // the second time the property may hold its initial condition, which must be kept.
+  if constexpr (is_eigen)
+    if (_prop[_qp].size() == 0)
+      setZero(_prop[_qp]);
+}
+
+template <typename T>
+void
 NEML2ToMOOSEMaterialProperty<T>::initialSetup()
 {
   const auto evaluated_boundary_ids = _mesh.getBoundaryIDs(_evaluated_boundaries);
