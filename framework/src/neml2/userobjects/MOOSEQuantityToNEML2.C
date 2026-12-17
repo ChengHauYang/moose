@@ -305,11 +305,20 @@ MOOSEQuantityToNEML2<T, state>::gatheredData() const
     // contiguous (N, L) tensor. The executor reshapes it to the model's (N, *sub_batch, *base).
     // The extent must be the same at every point, since the model takes one tensor per call.
     const auto n = static_cast<int64_t>(_buffer.size());
-    const auto l = n ? static_cast<int64_t>(_buffer.front().size()) : int64_t(0);
-    auto data = at::empty({n, l}, opts);
+    int64_t l = 0;
+    for (const auto & v : _buffer)
+      l = std::max(l, static_cast<int64_t>(v.size()));
+    auto data = at::zeros({n, l}, opts);
     auto * dst = data.template data_ptr<Real>();
     for (const auto & v : _buffer)
     {
+      // At the initial evaluation MOOSE has not sized the old properties on the neighbor side of an
+      // interface. Like plain old values, they start at zero.
+      if (_t_step == 0 && v.size() == 0)
+      {
+        dst += l;
+        continue;
+      }
       if (static_cast<int64_t>(v.size()) != l)
         mooseError("The MOOSE quantity '",
                    getParam<std::string>("from_moose"),
