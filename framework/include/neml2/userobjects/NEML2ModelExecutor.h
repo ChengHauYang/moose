@@ -152,8 +152,9 @@ protected:
   /// Remap committed state after the batch index generator rebuilds its map
   virtual void remapState();
 
-  /// The full per-batch-entry shape (*sub_batch_shape, *base_shape) of model input \p i
-  std::vector<int64_t> inputEntryShape(std::size_t i) const;
+  /// Reshape the gathered value of sub-batched model input \p i from (batch, L) to
+  /// (batch, *sub_batch, *base); stops if L is not its entry size
+  at::Tensor reshapeSubBatchedInput(std::size_t i, const at::Tensor & val) const;
 
   /// Reshape each gathered sub-batched input from (batch, L) to (batch, *sub_batch, *base)
   void reshapeSubBatchedInputs();
@@ -192,14 +193,6 @@ protected:
   /// Whether the retrieved output shapes have been checked against the reported sub-batch shapes
   /// (done once, on the first evaluation)
   bool _output_shapes_checked = false;
-
-  /// Whether the retained input-derivative tensor is consistent with the current batch. The input
-  /// Jacobian is recomputed only on Jacobian evaluations (see execute()), so a pure residual sweep
-  /// reuses the retained derivative -- which is only safe while the batch is unchanged. Anything that
-  /// resizes the batch (e.g. meshChanged() regenerating the element-to-batch-index map on element
-  /// activation) invalidates it; execute() then forces one derivative recompute before it is read, so
-  /// a retriever never indexes a stale, wrongly-sized derivative.
-  bool _derivative_valid;
 
   /// The input variables of the material model (name -> (batch, *sub_batch_shape, *base_shape)
   /// tensor)

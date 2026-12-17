@@ -1073,6 +1073,15 @@
       capabilities = 'libtorch & neml2'
       valgrind = none
     []
+    [wrong_length_managed]
+      detail = 'also when the model executor advances that history,'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = "Materials/x0/prop_value='1 2 3' AuxKernels/active='' NEML2/all/manage_state_advance=true"
+      expect_err = "NEML2 input 'x~1' is sub-batched with \(sub_batch, base\) shape \[4\], so it needs 4 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
     [undeclared]
       detail = 'or when the cpp-eager runtime returns an output with a sub-batch axis that the NEML2 input file does not declare,'
       type = RunException

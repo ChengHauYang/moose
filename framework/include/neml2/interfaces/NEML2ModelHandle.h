@@ -66,6 +66,19 @@ public:
   derivative_forms() const = 0;
   ///@}
 
+  /// @name Per-batch-entry layout of a variable
+  ///@{
+  /// Index of input / output variable \p name; stops if the model has none
+  std::size_t inputIndex(const std::string & name) const;
+  std::size_t outputIndex(const std::string & name) const;
+  /// The full entry shape (*sub_batch_shape, *base_shape) of input / output \p i
+  std::vector<int64_t> inputEntryShape(std::size_t i) const;
+  std::vector<int64_t> outputEntryShape(std::size_t i) const;
+  /// Number of values per batch entry of input / output \p i
+  int64_t inputEntrySize(std::size_t i) const;
+  int64_t outputEntrySize(std::size_t i) const;
+  ///@}
+
   /// @name Evaluation
   ///@{
   /// Evaluate the model only (outputs, no derivatives). Used on pure residual evaluations -- line

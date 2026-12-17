@@ -70,7 +70,7 @@ protected:
   void checkMaterialProperty(const std::string & name, const unsigned int prop_state) override;
 
   /// Whether this gathers a sub-batched NEML2 input, from an array variable or material property
-  static constexpr bool is_array = std::is_same_v<T, RealEigenVector>;
+  static constexpr bool is_eigen_vector = std::is_same_v<T, RealEigenVector>;
 
   /// MOOSE quantity type to read from
   const NEML2Utils::MOOSEIOType _type;

@@ -78,20 +78,56 @@ restoreNEML2Batch(at::Tensor & tensor,
 }
 }
 
+std::size_t
+NEML2ModelHandle::inputIndex(const std::string & name) const
+{
+  return indexOf(input_names(), name);
+}
+
+std::size_t
+NEML2ModelHandle::outputIndex(const std::string & name) const
+{
+  return indexOf(output_names(), name);
+}
+
+std::vector<int64_t>
+NEML2ModelHandle::inputEntryShape(const std::size_t i) const
+{
+  return entryShape(input_sub_batch_shapes()[i], input_base_shapes()[i]);
+}
+
+std::vector<int64_t>
+NEML2ModelHandle::outputEntryShape(const std::size_t i) const
+{
+  return entryShape(output_sub_batch_shapes()[i], output_base_shapes()[i]);
+}
+
+int64_t
+NEML2ModelHandle::inputEntrySize(const std::size_t i) const
+{
+  return product(inputEntryShape(i));
+}
+
+int64_t
+NEML2ModelHandle::outputEntrySize(const std::size_t i) const
+{
+  return product(outputEntryShape(i));
+}
+
 bool
 neml2DerivativeIsSubBatched(const NEML2ModelHandle & model,
                             const std::string & y,
                             const std::string & x)
 {
-  return !model.output_sub_batch_shapes()[indexOf(model.output_names(), y)].empty() ||
-         !model.input_sub_batch_shapes()[indexOf(model.input_names(), x)].empty();
+  return !model.output_sub_batch_shapes()[model.outputIndex(y)].empty() ||
+         !model.input_sub_batch_shapes()[model.inputIndex(x)].empty();
 }
 
 NEML2DerivativeLayout
 neml2DerivativeLayout(const NEML2ModelHandle & model, const std::string & y, const std::string & x)
 {
-  const auto iy = indexOf(model.output_names(), y);
-  const auto ix = indexOf(model.input_names(), x);
+  const auto iy = model.outputIndex(y);
+  const auto ix = model.inputIndex(x);
   const auto & y_sub = model.output_sub_batch_shapes()[iy];
   const auto & y_base = model.output_base_shapes()[iy];
   const auto & x_sub = model.input_sub_batch_shapes()[ix];
@@ -106,7 +142,7 @@ neml2DerivativeLayout(const NEML2ModelHandle & model, const std::string & y, con
   // The site axes of x appear in the block only when the sites are coupled ("full"); a "paired"
   // block shares y's site axes and a "plain" one has none.
   const bool x_sites = layout.form == "full";
-  layout.rows = product(y_sub) * product(y_base);
+  layout.rows = model.outputEntrySize(iy);
   layout.cols = (x_sites ? product(x_sub) : 1) * product(x_base);
   layout.row_axes = !y_sub.empty() || !y_base.empty();
   layout.col_axes = (x_sites && !x_sub.empty()) || !x_base.empty();
@@ -121,7 +157,7 @@ AOTIModelHandle::flattenInputs(const std::map<std::string, at::Tensor> & inputs,
   const auto & names = input_names();
   std::vector<std::vector<int64_t>> shapes;
   for (const auto i : index_range(names))
-    shapes.push_back(entryShape(input_sub_batch_shapes()[i], input_base_shapes()[i]));
+    shapes.push_back(inputEntryShape(i));
   for (const auto i : index_range(names))
   {
     const auto & tensor = libmesh_map_find(inputs, names[i]);
@@ -181,9 +217,7 @@ AOTIModelHandle::restoreOutputs(std::map<std::string, at::Tensor> & outputs,
 {
   const auto & names = output_names();
   for (const auto i : index_range(names))
-    restoreNEML2Batch(libmesh_map_find(outputs, names[i]),
-                      batch_shape,
-                      output_sub_batch_shapes()[i].size() + output_base_shapes()[i].size());
+    restoreNEML2Batch(libmesh_map_find(outputs, names[i]), batch_shape, outputEntryShape(i).size());
 }
 
 void
@@ -197,7 +231,7 @@ AOTIModelHandle::restoreJacobian(neml2::aoti::VariablePairJacobian & jacobian,
     const auto it = jacobian.find(names[i]);
     if (it == jacobian.end())
       continue;
-    const auto row_ndim = output_sub_batch_shapes()[i].size() + output_base_shapes()[i].size();
+    const auto row_ndim = outputEntryShape(i).size();
     for (auto & [name, tensor] : it->second)
     {
       const auto entry_ndim =

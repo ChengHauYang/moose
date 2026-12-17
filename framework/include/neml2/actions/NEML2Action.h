@@ -75,6 +75,9 @@ protected:
   /// Set up MOOSE-NEML2 output variable mappings
   void setupOutputMappings(const NEML2ModelHandle &);
 
+  /// Material property name of a derivative given as (y, x) or (y, x, alias)
+  MaterialPropertyName derivativeName(const std::vector<std::string> & entry) const;
+
   /// Set up MOOSE-NEML2 derivative mappings
   void setupDerivativeMappings(const NEML2ModelHandle &);
 

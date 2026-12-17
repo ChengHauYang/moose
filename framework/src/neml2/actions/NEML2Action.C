@@ -530,9 +530,10 @@ NEML2Action::act()
     {
       const auto output_shapes = shapeMap(_model->output_names(), _model->output_base_shapes());
       const auto output_sub = shapeMap(_model->output_names(), _model->output_sub_batch_shapes());
-      const auto moose_tensor_type = libmesh_map_find(output_sub, output_name).empty()
-                                         ? shapeToMooseType(libmesh_map_find(output_shapes, output_name))
-                                         : sub_batch_moose_type;
+      const auto moose_tensor_type =
+          libmesh_map_find(output_sub, output_name).empty()
+              ? shapeToMooseType(libmesh_map_find(output_shapes, output_name))
+              : sub_batch_moose_type;
       mooseAssert(!moose_tensor_type.empty(), "Initialized output has an unsupported tensor type");
       const auto gatherer = addGatherer(initial_value,
                                         lagName(output_name, 1),
@@ -927,15 +928,8 @@ NEML2Action::setupInputMappings(const NEML2ModelHandle & model)
     if (input.moose_tensor_type != sub_batch_moose_type ||
         input.moose_type != NEML2Utils::MOOSEIOType::VARIABLE)
       continue;
-    const auto i = std::distance(model.input_names().begin(),
-                                 std::find(model.input_names().begin(),
-                                           model.input_names().end(),
-                                           lagName(input.name, input.history_order)));
-    int64_t size = 1;
-    for (const auto s : model.input_sub_batch_shapes()[i])
-      size *= s;
-    for (const auto s : model.input_base_shapes()[i])
-      size *= s;
+    const auto i = model.inputIndex(lagName(input.name, input.history_order));
+    const auto size = model.inputEntrySize(i);
     const auto & var = _problem->getVariable(0, input.name);
     if (!var.isArray() || var.count() != size)
       mooseError("The NEML2 input '",
@@ -985,6 +979,13 @@ NEML2Action::setupOutputMappings(const NEML2ModelHandle & model)
   }
 }
 
+MaterialPropertyName
+NEML2Action::derivativeName(const std::vector<std::string> & entry) const
+{
+  return entry.size() == 3 ? MaterialPropertyName(entry[2])
+                           : derivativePropertyNameFirst(entry[0], entry[1]);
+}
+
 void
 NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
 {
@@ -1006,9 +1007,7 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
     if (!contains(model.input_names(), x))
       paramError("derivatives", "The NEML2 input variable ", x, " does not exist.");
     // An optional third element aliases the derivative to a custom material property name.
-    const MaterialPropertyName deriv_name = derivs[i].size() == 3
-                                                ? MaterialPropertyName(derivs[i][2])
-                                                : derivativePropertyNameFirst(y, x);
+    const auto deriv_name = derivativeName(derivs[i]);
 
     // A derivative involving a sub-batched variable is a RealEigenVector or RealEigenMatrix laid
     // out by its block form, which NEML2 reports (see NEML2DerivativeLayout).
@@ -1148,9 +1147,7 @@ NEML2Action::setupParameterDerivativeMappings(const NEML2ModelHandle & model)
 
     // By default the material-property name uses the user-written parameter name (the qualified
     // name drives the NEML2-side parameter derivative); an optional third element aliases it.
-    const MaterialPropertyName deriv_name = derivs[i].size() == 3
-                                                ? MaterialPropertyName(derivs[i][2])
-                                                : derivativePropertyNameFirst(y, x_user);
+    const auto deriv_name = derivativeName(derivs[i]);
     _param_derivs.push_back({deriv_name, y, x, mtype});
   }
 }

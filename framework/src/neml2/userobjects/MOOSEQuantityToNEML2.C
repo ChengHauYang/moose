@@ -93,11 +93,11 @@ MOOSEQuantityToNEML2<T, state>::MOOSEQuantityToNEML2(const InputParameters & par
                 !_from_interface_material
             ? &this->template getMaterialPropertyOldByName<T>(getParam<std::string>("from_moose"))
             : nullptr),
-    _var(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && !is_array
+    _var(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && !is_eigen_vector
              ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                     .sln()
              : nullptr),
-    _var_old(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && !is_array
+    _var_old(_type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && !is_eigen_vector
                  ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                         .slnOld()
                  : nullptr),
@@ -147,31 +147,35 @@ MOOSEQuantityToNEML2<T, state>::MOOSEQuantityToNEML2(const InputParameters & par
     // (_var_neighbor), so there is no INTERFACE data source and from_interface_material never
     // applies to VARIABLE.
     _var_neighbor(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface && !is_array
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface &&
+                !is_eigen_vector
             ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                    .slnNeighbor()
             : nullptr),
     _var_neighbor_old(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface && !is_array
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface &&
+                !is_eigen_vector
             ? &this->_fe_problem.getStandardVariable(_tid, getParam<std::string>("from_moose"))
                    .slnOldNeighbor()
             : nullptr),
     _array_var(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && is_array
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && is_eigen_vector
             ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose")).sln()
             : nullptr),
     _array_var_old(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && is_array
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && is_eigen_vector
             ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose"))
                    .slnOld()
             : nullptr),
     _array_var_neighbor(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface && is_array
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 0 && _has_interface &&
+                is_eigen_vector
             ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose"))
                    .slnNeighbor()
             : nullptr),
     _array_var_neighbor_old(
-        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface && is_array
+        _type == NEML2Utils::MOOSEIOType::VARIABLE && state == 1 && _has_interface &&
+                is_eigen_vector
             ? &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose"))
                    .slnOldNeighbor()
             : nullptr),
@@ -187,7 +191,7 @@ MOOSEQuantityToNEML2<T, state>::MOOSEQuantityToNEML2(const InputParameters & par
   // ElementIntegralVariableUserObject.
   if (_type == NEML2Utils::MOOSEIOType::VARIABLE)
   {
-    if constexpr (is_array)
+    if constexpr (is_eigen_vector)
       addMooseVariableDependency(
           &this->_fe_problem.getArrayVariable(_tid, getParam<std::string>("from_moose")));
     else
@@ -295,7 +299,7 @@ MOOSEQuantityToNEML2<T, state>::gatheredData() const
     }
   }
 
-  if constexpr (is_array)
+  if constexpr (is_eigen_vector)
   {
     // A sub-batched variable: one vector of L values per quadrature point, copied into a
     // contiguous (N, L) tensor. The executor reshapes it to the model's (N, *sub_batch, *base).
@@ -350,7 +354,7 @@ MOOSEQuantityToNEML2<T, state>::qpData(unsigned int qp, DataSource source) const
   };
 
   // A sub-batched input comes from an array variable or a material property
-  if constexpr (is_array)
+  if constexpr (is_eigen_vector)
   {
     if (_type == NEML2Utils::MOOSEIOType::VARIABLE)
     {
