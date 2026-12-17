@@ -106,8 +106,8 @@ public:
   /// sub-batched variable (see NEML2DerivativeLayout)
   NEML2DerivativeLayout derivativeLayout(const std::string & y, const std::string & x) const;
 
-  /// Number of values per batch entry of output \p y, prod(sub_batch_shape) * prod(base_shape)
-  int64_t outputEntrySize(const std::string & y) const;
+  /// The per-batch-entry shape (*sub_batch_shape, *base_shape) of output \p y
+  std::vector<int64_t> outputEntryShape(const std::string & y) const;
 
 protected:
   /// Register a NEML2 input variable gathered by a gatherer

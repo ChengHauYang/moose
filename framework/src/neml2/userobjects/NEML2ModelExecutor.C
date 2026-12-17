@@ -386,10 +386,10 @@ NEML2ModelExecutor::derivativeLayout(const std::string & y, const std::string & 
   return neml2DerivativeLayout(model(), y, x);
 }
 
-int64_t
-NEML2ModelExecutor::outputEntrySize(const std::string & y) const
+std::vector<int64_t>
+NEML2ModelExecutor::outputEntryShape(const std::string & y) const
 {
-  return model().outputEntrySize(model().outputIndex(y));
+  return model().outputEntryShape(model().outputIndex(y));
 }
 
 bool

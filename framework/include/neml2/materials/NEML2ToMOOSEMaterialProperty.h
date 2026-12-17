@@ -49,6 +49,11 @@ protected:
   /// NEML2DerivativeLayout)
   int64_t _rows = 1;
   int64_t _cols = 1;
+  /// Number of axes of a sub-batched output or derivative block per batch entry
+  int64_t _entry_ndim = 0;
+
+  /// Copy one batch entry from contiguous row-major values
+  void copyEntry(const Real * src, T & dest) const;
 
   /// Set \p v to a zero of the property's size
   void setZero(T & v) const;
