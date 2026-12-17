@@ -158,8 +158,12 @@ protected:
   /// Reshape each gathered sub-batched input from (batch, L) to (batch, *sub_batch, *base)
   void reshapeSubBatchedInputs();
 
-  /// Stop if a retrieved output carries more axes than (batch, *sub_batch, *base), i.e. a sub-batch
-  /// axis NEML2 did not report (cpp-eager without a [Settings] declaration)
+  /// The number of batch axes of the current inputs: one, or two for an (element, QP) batch
+  std::size_t batchNdim() const;
+
+  /// Stop if an output whose value or derivative is retrieved carries more axes than
+  /// (*batch, *sub_batch, *base), i.e. a sub-batch axis NEML2 did not report (cpp-eager without a
+  /// [Settings] declaration)
   void checkOutputShapes() const;
 
   /// Stop if a retrieved derivative involving a sub-batched variable does not have the shape its

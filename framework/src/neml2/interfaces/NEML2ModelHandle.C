@@ -138,8 +138,19 @@ AOTIModelHandle::flattenInputs(const std::map<std::string, at::Tensor> & inputs,
     batch_shape = at::infer_size(batch_shape, tensor.sizes().slice(0, tensor.dim() - entry_ndim));
   }
 
-  if (batch_shape.size() <= 1)
+  if (batch_shape.empty())
     return inputs;
+  if (batch_shape.size() == 1)
+  {
+    // A scheduler that splits the batch takes the leading axis of every input for it, so a
+    // batch-independent input (e.g. a zero state seed) needs one of size 1
+    auto batched = inputs;
+    for (const auto i : index_range(names))
+      if (auto & tensor = libmesh_map_find(batched, names[i]);
+          tensor.dim() == static_cast<int64_t>(shapes[i].size()))
+        tensor = tensor.unsqueeze(0);
+    return batched;
+  }
 
   for (const auto & [name, parameter] : _parameters)
   {

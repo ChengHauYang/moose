@@ -319,17 +319,39 @@ NEML2ModelExecutor::reshapeSubBatchedInputs()
   }
 }
 
+std::size_t
+NEML2ModelExecutor::batchNdim() const
+{
+  std::size_t ndim = 1;
+  const auto & in_names = model().input_names();
+  for (const auto i : index_range(in_names))
+    if (const auto it = _in.find(in_names[i]); it != _in.end() && it->second.defined())
+    {
+      const auto entry_ndim = inputEntryShape(i).size();
+      if (const auto dim = static_cast<std::size_t>(it->second.dim()); dim > entry_ndim)
+        ndim = std::max(ndim, dim - entry_ndim);
+    }
+  return ndim;
+}
+
 void
 NEML2ModelExecutor::checkOutputShapes() const
 {
+  const auto batch_ndim = batchNdim();
   const auto & out_names = model().output_names();
   for (const auto i : index_range(out_names))
   {
-    const auto it = _retrieved_outputs.find(out_names[i]);
-    if (it == _retrieved_outputs.end() || !it->second.defined())
+    // A derivative inherits the axes of its output, so an output needs the check even if only its
+    // derivatives are retrieved
+    const auto & y = out_names[i];
+    if (!_retrieved_outputs.count(y) && !_retrieved_derivatives.count(y) &&
+        !_retrieved_parameter_derivatives.count(y))
       continue;
-    const auto expected =
-        1 + model().output_sub_batch_shapes()[i].size() + model().output_base_shapes()[i].size();
+    const auto it = _out.find(y);
+    if (it == _out.end() || !it->second.defined())
+      continue;
+    const auto expected = batch_ndim + model().output_sub_batch_shapes()[i].size() +
+                          model().output_base_shapes()[i].size();
     if (static_cast<std::size_t>(it->second.dim()) > expected)
       mooseError("NEML2 output '",
                  out_names[i],
@@ -345,6 +367,7 @@ NEML2ModelExecutor::checkOutputShapes() const
 void
 NEML2ModelExecutor::checkDerivativeShapes() const
 {
+  const auto batch_ndim = static_cast<int64_t>(batchNdim());
   for (const auto & [yx, layout] : _sub_batched_layouts)
   {
     const auto & [y, x] = yx;
@@ -353,10 +376,10 @@ NEML2ModelExecutor::checkDerivativeShapes() const
       continue;
     const auto ndim = static_cast<int64_t>(layout.ndim);
     const auto entry = layout.rows * layout.cols;
-    // The block is (batch, *entry) or, when it does not depend on the batch, (*entry).
-    const bool ok = block.dim() == ndim
-                        ? block.numel() == entry
-                        : block.dim() == ndim + 1 && block.numel() == block.size(0) * entry;
+    // The block is (*batch, *entry) or, when it does not depend on the batch, (*entry).
+    const auto lead = block.dim() - ndim;
+    const bool ok = (lead == 0 || lead == batch_ndim) &&
+                    c10::multiply_integers(block.sizes().slice(lead)) == entry;
     if (!ok)
       mooseError("The NEML2 derivative of '",
                  y,
