@@ -215,8 +215,14 @@ NEML2ToMOOSEMaterialProperty<T>::computeProperties()
     return;
   }
 
+  // Nothing has been evaluated yet, e.g. when recovering: a variable-size property still needs its
+  // size before others read it
   if (!outputReady())
+  {
+    for (_qp = 0; _qp < _qrule->n_points(); ++_qp)
+      initQpStatefulProperties();
     return;
+  }
 
   const auto elem_side = NEML2BatchIndexGenerator::ElemSide(_current_elem->id(), _current_side);
   // MOOSE may reinitialize block materials as face material data without a property consumer.
