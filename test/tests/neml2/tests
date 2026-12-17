@@ -1100,6 +1100,77 @@
       valgrind = none
     []
   []
+  [sub_batch_execution]
+    requirement = 'The framework shall reproduce the result of a NEML2 model with a sub-batched state'
+    [managed]
+      detail = 'when the model executor advances the state,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/all/manage_state_advance=true'
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch/aoti_device_batch'
+    []
+    [threads]
+      detail = 'with several threads,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      csvdiff = 'sub_batch_out.csv'
+      min_threads = 2
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/managed'
+    []
+    [distributed]
+      detail = 'with several processes and a distributed mesh,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = '--distributed-mesh'
+      csvdiff = 'sub_batch_out.csv'
+      min_parallel = 2
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/threads'
+    []
+    [two_axes]
+      detail = 'when its sites are arranged on two sub-batch axes,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/input=models/sub_batch_two_axes.i'
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/distributed'
+    []
+    [cut]
+      detail = 'after a failed time step is repeated with a smaller one,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'Problem/type=FailingProblem Problem/fail_steps=2 Outputs/file_base=sub_batch_cut_out'
+      csvdiff = 'sub_batch_cut_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [cut_managed]
+      detail = 'also when the model executor advances the state,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'Problem/type=FailingProblem Problem/fail_steps=2 NEML2/all/manage_state_advance=true Outputs/file_base=sub_batch_cut_out'
+      csvdiff = 'sub_batch_cut_out.csv'
+      prereq = 'sub_batch_execution/cut'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [interface]
+      detail = 'and on an interface with a different state and input on each side.'
+      type = CSVDiff
+      input = 'sub_batch_interface.i'
+      csvdiff = 'sub_batch_interface_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
   [sub_batch_blocks]
     requirement = 'The framework shall provide a derivative that couples vectors within each site of a sub-batched NEML2 variable as a block-diagonal material property, and'
     [eager]
@@ -1218,6 +1289,15 @@
       cli_args = 'NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch_coupled/model'
       run_sim = true
       prereq = 'sub_batch_derivatives/aoti_compile'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [full]
+      detail = 'with non-symmetric and non-square blocks of vectors coupled between the sites,'
+      type = PetscJacobianTester
+      input = 'sub_batch_blocks.i'
+      cli_args = "NEML2/input=models/sub_batch_full.i NEML2/all/derivatives='q u; q w; r u; r w' Kernels/u_source/source=q Kernels/u_source/source_derivative=dq/du Kernels/u_source/source_array_derivatives=dq/dw Kernels/w_source/source=r Kernels/w_source/source_derivative=dr/dw Kernels/w_source/source_array_derivatives=dr/du"
+      run_sim = true
       capabilities = 'libtorch & neml2'
       valgrind = none
     []
