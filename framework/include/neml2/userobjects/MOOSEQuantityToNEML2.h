@@ -65,12 +65,20 @@ protected:
     Interface     ///< interface material data
   };
 
-  T qpData(unsigned int, DataSource) const;
-
   void checkMaterialProperty(const std::string & name, const unsigned int prop_state) override;
 
   /// Whether this gathers a sub-batched NEML2 input, from an array variable or material property
   static constexpr bool is_eigen_vector = std::is_same_v<T, RealEigenVector>;
+
+  /// The value at a quadrature point, by reference where copying it would allocate
+  using QpValue = std::conditional_t<is_eigen_vector, const T &, T>;
+  QpValue qpData(unsigned int, DataSource) const;
+
+  /// Append the value at a quadrature point to the buffer
+  void gatherQp(unsigned int qp, DataSource source);
+
+  /// Set or check the number of values per quadrature point of a sub-batched input
+  void checkEntrySize(std::size_t size);
 
   /// MOOSE quantity type to read from
   const NEML2Utils::MOOSEIOType _type;
@@ -121,8 +129,18 @@ protected:
   /// Whether the gathered data should be batched
   bool _batched = false;
 
-  /// Intermediate data buffer, filled during the element loop
-  std::vector<T> _buffer;
+  /// Intermediate data buffer, filled during the element loop. The values of a sub-batched input are
+  /// stored one quadrature point after the other, so that NEML2 can read the buffer directly.
+  std::conditional_t<is_eigen_vector, std::vector<Real>, std::vector<T>> _buffer;
+
+  ///@{
+  /// For a sub-batched input: number of values per quadrature point (0 = not known yet), number of
+  /// quadrature points gathered, and those whose property MOOSE has not sized yet, which are not in
+  /// the buffer
+  std::size_t _entry_size = 0;
+  std::size_t _n_entries = 0;
+  std::vector<std::size_t> _unsized_entries;
+  ///@}
 
   /// Element-side keys already gathered in this iteration
   std::set<ElemSide> _visited_elem_sides;

@@ -207,6 +207,9 @@ void
 MOOSEQuantityToNEML2<T, state>::initialize()
 {
   _buffer.clear();
+  _entry_size = 0;
+  _n_entries = 0;
+  _unsized_entries.clear();
   _visited_elem_sides.clear();
 }
 
@@ -218,7 +221,7 @@ MOOSEQuantityToNEML2<T, state>::executeOnElement()
     return;
 
   for (unsigned int qp = 0; qp < qRule().n_points(); qp++)
-    _buffer.emplace_back(qpData(qp, DataSource::Elem));
+    gatherQp(qp, DataSource::Elem);
 }
 
 template <typename T, unsigned int state>
@@ -231,7 +234,7 @@ MOOSEQuantityToNEML2<T, state>::executeOnBoundary()
   const auto elem_side = ElemSide(_current_elem->id(), _current_side);
   if (_visited_elem_sides.insert(elem_side).second)
     for (unsigned int qp = 0; qp < qRule().n_points(); qp++)
-      _buffer.emplace_back(qpData(qp, DataSource::ElemSide));
+      gatherQp(qp, DataSource::ElemSide);
 }
 
 template <typename T, unsigned int state>
@@ -250,7 +253,7 @@ MOOSEQuantityToNEML2<T, state>::executeOnInterface()
   const auto elem_side = ElemSide(_current_elem->id(), _current_side);
   if (hasBlocks(_current_elem->subdomain_id()) && _visited_elem_sides.insert(elem_side).second)
     for (unsigned int qp = 0; qp < qRule().n_points(); qp++)
-      _buffer.emplace_back(qpData(qp, elem_source));
+      gatherQp(qp, elem_source);
 
   const auto * neighbor_elem = _current_elem->neighbor_ptr(_current_side);
   const auto neighbor_side = neighbor_elem->which_neighbor_am_i(_current_elem);
@@ -258,7 +261,47 @@ MOOSEQuantityToNEML2<T, state>::executeOnInterface()
   if (hasBlocks(neighbor_elem->subdomain_id()) &&
       _visited_elem_sides.insert(neighbor_elem_side).second)
     for (unsigned int qp = 0; qp < qRule().n_points(); qp++)
-      _buffer.emplace_back(qpData(qp, neighbor_source));
+      gatherQp(qp, neighbor_source);
+}
+
+template <typename T, unsigned int state>
+void
+MOOSEQuantityToNEML2<T, state>::gatherQp(const unsigned int qp, const DataSource source)
+{
+  if constexpr (is_eigen_vector)
+  {
+    const auto & v = qpData(qp, source);
+    // At the initial evaluation MOOSE has not sized the old properties on the neighbor side of an
+    // interface. Like plain old values, they start at zero (see gatheredData()).
+    if (v.size() == 0 && _t_step == 0)
+      _unsized_entries.push_back(_n_entries);
+    else
+    {
+      checkEntrySize(v.size());
+      _buffer.insert(_buffer.end(), v.data(), v.data() + v.size());
+    }
+    ++_n_entries;
+  }
+  else
+    _buffer.emplace_back(qpData(qp, source));
+}
+
+template <typename T, unsigned int state>
+void
+MOOSEQuantityToNEML2<T, state>::checkEntrySize(const std::size_t size)
+{
+  if (_n_entries == _unsized_entries.size())
+    _entry_size = size;
+  else if (size != _entry_size)
+    mooseError("The MOOSE quantity '",
+               getParam<std::string>("from_moose"),
+               "' gathered for NEML2 input '",
+               NEML2Name(),
+               "' has vectors of different lengths (",
+               _entry_size,
+               " and ",
+               size,
+               "). A sub-batched NEML2 input needs the same length at every quadrature point.");
 }
 
 template <typename T, unsigned int state>
@@ -269,6 +312,14 @@ MOOSEQuantityToNEML2<T, state>::threadJoin(const UserObject & uo)
     return;
   // append vectors
   const auto & m2n = cast_ref<const MOOSEQuantityToNEML2<T, state> &>(uo);
+  if constexpr (is_eigen_vector)
+  {
+    if (m2n._entry_size)
+      checkEntrySize(m2n._entry_size);
+    for (const auto i : m2n._unsized_entries)
+      _unsized_entries.push_back(_n_entries + i);
+    _n_entries += m2n._n_entries;
+  }
   _buffer.insert(_buffer.end(), m2n._buffer.begin(), m2n._buffer.end());
   _visited_elem_sides.insert(m2n._visited_elem_sides.begin(), m2n._visited_elem_sides.end());
 }
@@ -301,37 +352,25 @@ MOOSEQuantityToNEML2<T, state>::gatheredData() const
 
   if constexpr (is_eigen_vector)
   {
-    // A sub-batched variable: one vector of L values per quadrature point, copied into a
-    // contiguous (N, L) tensor. The executor reshapes it to the model's (N, *sub_batch, *base).
-    // The extent must be the same at every point, since the model takes one tensor per call.
-    const auto n = static_cast<int64_t>(_buffer.size());
-    int64_t l = 0;
-    for (const auto & v : _buffer)
-      l = std::max(l, static_cast<int64_t>(v.size()));
+    // A sub-batched variable: an (N, L) tensor with the L values of each quadrature point. The
+    // executor reshapes it to the model's (N, *sub_batch, *base).
+    const auto n = static_cast<int64_t>(_n_entries);
+    const auto l = static_cast<int64_t>(_entry_size);
+    if (_unsized_entries.empty())
+      return at::from_blob(const_cast<Real *>(_buffer.data()), {n, l}, opts);
+
     auto data = at::zeros({n, l}, opts);
-    auto * dst = data.template data_ptr<Real>();
-    for (const auto & v : _buffer)
-    {
-      // At the initial evaluation MOOSE has not sized the old properties on the neighbor side of an
-      // interface. Like plain old values, they start at zero.
-      if (_t_step == 0 && v.size() == 0)
+    auto * const dst = data.template data_ptr<Real>();
+    const auto * src = _buffer.data();
+    auto unsized = _unsized_entries.begin();
+    for (const auto i : make_range(n))
+      if (unsized != _unsized_entries.end() && *unsized == static_cast<std::size_t>(i))
+        ++unsized;
+      else
       {
-        dst += l;
-        continue;
+        std::copy_n(src, l, dst + i * l);
+        src += l;
       }
-      if (static_cast<int64_t>(v.size()) != l)
-        mooseError("The MOOSE quantity '",
-                   getParam<std::string>("from_moose"),
-                   "' gathered for NEML2 input '",
-                   NEML2Name(),
-                   "' has vectors of different lengths (",
-                   l,
-                   " and ",
-                   v.size(),
-                   "). A sub-batched NEML2 input needs the same length at every quadrature point.");
-      std::copy(v.data(), v.data() + l, dst);
-      dst += l;
-    }
     return data;
   }
   else
@@ -339,7 +378,7 @@ MOOSEQuantityToNEML2<T, state>::gatheredData() const
 }
 
 template <typename T, unsigned int state>
-T
+typename MOOSEQuantityToNEML2<T, state>::QpValue
 MOOSEQuantityToNEML2<T, state>::qpData(unsigned int qp, DataSource source) const
 {
   mooseAssert(_batched,
