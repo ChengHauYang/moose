@@ -1143,6 +1143,16 @@
       valgrind = none
       prereq = 'sub_batch_execution/distributed'
     []
+    [two_states]
+      detail = 'when a second state starts from the same material,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = "NEML2/input=models/sub_batch_two_states.i NEML2/all/initialize_outputs='x z' NEML2/all/initialize_output_values='x0 x0'"
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/two_axes'
+    []
     [cut]
       detail = 'after a failed time step is repeated with a smaller one,'
       type = CSVDiff

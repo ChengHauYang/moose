@@ -398,7 +398,11 @@ NEML2Action::act()
                            const std::string & suffix,
                            const std::string & type_prefix = "")
     {
-      auto obj_name = obscureObjectName(moose_name, "moose_to_neml2", suffix, name());
+      // Several outputs may start from the same MOOSE quantity
+      const auto source_name = suffix == "state_initializer"
+                                   ? moose_name + "_" + parseLag(neml2_name).first
+                                   : moose_name;
+      auto obj_name = obscureObjectName(source_name, "moose_to_neml2", suffix, name());
       // Some inputs keep the host gatherer even under the Kokkos input backend, because they are
       // not per-QP Kokkos block material data that the Kokkos gatherer can read:
       //   - TIME and SCALAR inputs are device-neutral scalars (MOOSEQuantityToNEML2 emits an
