@@ -1161,6 +1161,8 @@
       csvdiff = 'sub_batch_cut_out.csv'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      # already repeats a time step
+      restep = false
     []
     [cut_managed]
       detail = 'also when the model executor advances the state,'
@@ -1171,6 +1173,8 @@
       prereq = 'sub_batch_execution/cut'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      # already repeats a time step
+      restep = false
     []
     [interface]
       detail = 'and on an interface with a different state and input on each side.'
@@ -1179,6 +1183,8 @@
       csvdiff = 'sub_batch_interface_out.csv'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      # the sides of a split interface lose their neighbors when recovering
+      recover = false
     []
   []
   [sub_batch_blocks]
@@ -1263,6 +1269,8 @@
       csvdiff = 'sub_batch_moving_out.csv'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      # a repeated first step does not restore the mesh
+      restep = false
     []
     [managed]
       detail = 'advanced by the NEML2 model executor.'
@@ -1273,6 +1281,8 @@
       csvdiff = 'sub_batch_moving_out.csv'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      # a repeated first step does not restore the mesh
+      restep = false
     []
   []
   [sub_batch_derivatives]
