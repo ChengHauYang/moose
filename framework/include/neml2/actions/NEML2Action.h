@@ -51,6 +51,7 @@ protected:
     NEML2Utils::MOOSEIOType moose_type;
     std::string moose_tensor_type; ///< MOOSE C++ tensor type string (e.g. SymmetricRankTwoTensor)
     std::size_t history_order;
+    bool sub_batched = false; ///< Whether the NEML2 variable is sub-batched
   };
 
   struct DerivativeMapping
@@ -59,6 +60,7 @@ protected:
     std::string y;
     std::string x;
     std::string moose_tensor_type; ///< MOOSE C++ tensor type string of the derivative block
+    bool sub_batched = false;      ///< Whether y or x is sub-batched
   };
 
   struct ParameterMapping

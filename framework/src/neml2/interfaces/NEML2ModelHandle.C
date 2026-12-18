@@ -124,9 +124,24 @@ neml2DerivativeIsSubBatched(const NEML2ModelHandle & model,
 }
 
 std::string
+toString(const NEML2DerivativeForm form)
+{
+  switch (form)
+  {
+    case NEML2DerivativeForm::Plain:
+      return "plain";
+    case NEML2DerivativeForm::Paired:
+      return "paired";
+    case NEML2DerivativeForm::Full:
+      return "full";
+  }
+  mooseError("Unknown NEML2 derivative form");
+}
+
+std::string
 NEML2DerivativeLayout::mooseType() const
 {
-  if (form == "paired" && (col_axes || rows != sites))
+  if (form == NEML2DerivativeForm::Paired && (col_axes || block_rows != 1))
     return "BlockDiagonalMatrix";
   return row_axes && col_axes ? "RealEigenMatrix" : "RealEigenVector";
 }
@@ -145,15 +160,31 @@ neml2DerivativeLayout(const NEML2ModelHandle & model, const std::string & y, con
   const auto & forms = model.derivative_forms();
   if (const auto row = forms.find(y); row != forms.end())
     if (const auto f = row->second.find(x); f != row->second.end())
-      layout.form = f->second;
+    {
+      if (f->second == "plain")
+        layout.form = NEML2DerivativeForm::Plain;
+      else if (f->second == "paired")
+        layout.form = NEML2DerivativeForm::Paired;
+      else if (f->second == "full")
+        layout.form = NEML2DerivativeForm::Full;
+      else
+        mooseError("NEML2 reports the unknown block form '",
+                   f->second,
+                   "' for the derivative of ",
+                   y,
+                   " with respect to ",
+                   x,
+                   ".");
+    }
 
   // The site axes of x appear in the block only when the sites are coupled ("full"); a "paired"
   // block shares y's site axes and a "plain" one has none.
-  const bool x_sites = layout.form == "full";
-  layout.rows = model.outputEntrySize(iy);
-  layout.sites = product(y_sub);
+  const bool x_sites = layout.form == NEML2DerivativeForm::Full;
+  const bool paired = layout.form == NEML2DerivativeForm::Paired;
+  layout.n_blocks = paired ? product(y_sub) : 1;
+  layout.block_rows = model.outputEntrySize(iy) / layout.n_blocks;
+  layout.block_cols = (x_sites ? product(x_sub) : 1) * product(x_base);
   layout.sub_batched = !y_sub.empty() || !x_sub.empty();
-  layout.cols = (x_sites ? product(x_sub) : 1) * product(x_base);
   layout.row_axes = !y_sub.empty() || !y_base.empty();
   layout.col_axes = (x_sites && !x_sub.empty()) || !x_base.empty();
   layout.ndim = y_sub.size() + y_base.size() + (x_sites ? x_sub.size() : 0) + x_base.size();

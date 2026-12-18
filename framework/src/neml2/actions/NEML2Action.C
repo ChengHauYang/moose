@@ -881,7 +881,7 @@ NEML2Action::setupInputMappings(const NEML2ModelHandle & model)
                              ? (_problem->hasVariable(base) ? NEML2Utils::MOOSEIOType::VARIABLE
                                                             : NEML2Utils::MOOSEIOType::MATERIAL)
                              : inferMOOSEIOType(base, base_shape.empty());
-    _inputs.push_back({base, io_type, mtype, static_cast<std::size_t>(order)});
+    _inputs.push_back({base, io_type, mtype, static_cast<std::size_t>(order), sub_batched});
   }
 
   // User-specified mapping (overrides default mapping)
@@ -929,8 +929,7 @@ NEML2Action::setupInputMappings(const NEML2ModelHandle & model)
   // A sub-batched input read from a variable needs an array variable with one component per value
   for (const auto & input : _inputs)
   {
-    if (input.moose_tensor_type != sub_batch_moose_type ||
-        input.moose_type != NEML2Utils::MOOSEIOType::VARIABLE)
+    if (!input.sub_batched || input.moose_type != NEML2Utils::MOOSEIOType::VARIABLE)
       continue;
     const auto i = model.inputIndex(lagName(input.name, input.history_order));
     const auto size = model.inputEntrySize(i);
@@ -973,13 +972,13 @@ NEML2Action::setupOutputMappings(const NEML2ModelHandle & model)
     if (!selected_outputs.empty() && !contains(selected_outputs, oname))
       continue;
 
-    const auto mtype = libmesh_map_find(out_sub, oname).empty()
-                           ? shapeToMooseType(out_shapes.at(oname))
-                           : sub_batch_moose_type;
+    const bool sub_batched = !libmesh_map_find(out_sub, oname).empty();
+    const auto mtype = sub_batched ? sub_batch_moose_type : shapeToMooseType(out_shapes.at(oname));
     if (mtype.empty())
       mooseError(
           "NEML2 output variable ", oname, " has a base shape not yet mapped to a MOOSE type.");
-    _outputs.push_back({oname, NEML2Utils::MOOSEIOType::MATERIAL, mtype, /*history_order=*/0});
+    _outputs.push_back(
+        {oname, NEML2Utils::MOOSEIOType::MATERIAL, mtype, /*history_order=*/0, sub_batched});
   }
 }
 
@@ -1018,7 +1017,7 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
     if (neml2DerivativeIsSubBatched(model, y, x))
     {
       const auto layout = neml2DerivativeLayout(model, y, x);
-      if (layout.form.empty())
+      if (!layout.form)
         paramError("derivatives",
                    "The NEML2 model does not provide the derivative of ",
                    y,
@@ -1029,7 +1028,7 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
                    ":",
                    x,
                    ").");
-      _derivs.push_back({deriv_name, y, x, layout.mooseType()});
+      _derivs.push_back({deriv_name, y, x, layout.mooseType(), /*sub_batched=*/true});
       continue;
     }
 

@@ -358,7 +358,7 @@ NEML2ModelExecutor::checkDerivativeShapes() const
     if (!block.defined())
       continue;
     const auto ndim = static_cast<int64_t>(layout.ndim);
-    const auto entry = layout.rows * layout.cols;
+    const auto entry = layout.size();
     // The block is (*batch, *entry) or, when it does not depend on the batch, (*entry).
     const auto lead = block.dim() - ndim;
     const bool ok = (lead == 0 || lead == batch_ndim) &&
@@ -371,11 +371,9 @@ NEML2ModelExecutor::checkDerivativeShapes() const
                  "' was returned with shape ",
                  block.sizes(),
                  ", which does not match its '",
-                 layout.form,
+                 layout.form ? toString(*layout.form) : "unreported",
                  "' block form (",
-                 layout.rows,
-                 " x ",
-                 layout.cols,
+                 entry,
                  " values per batch entry).");
   }
 }
@@ -719,11 +717,8 @@ NEML2ModelExecutor::fillInputs()
       {
         uo->insertInto(_state_vars);
         // A sub-batched initial value arrives flattened, (batch, L): restore its entry shape
-        const auto & in_names = model().input_names();
-        const auto i = std::distance(in_names.begin(),
-                                     std::find(in_names.begin(), in_names.end(), uo->NEML2Name()));
-        if (i == static_cast<std::ptrdiff_t>(in_names.size()) ||
-            model().input_sub_batch_shapes()[i].empty())
+        const auto i = model().inputIndex(uo->NEML2Name());
+        if (model().input_sub_batch_shapes()[i].empty())
           continue;
         auto & val = libmesh_map_find(_state_vars, uo->NEML2Name());
         val = reshapeSubBatchedInput(i, val);
@@ -922,14 +917,11 @@ NEML2ModelExecutor::remapState()
     return next == offsets.end() ? total_batch_size - offset : next->first - offset;
   };
 
-  const auto & input_names = model().input_names();
   const auto new_batch_size = _batch_index_generator.getBatchIndex();
   for (auto & [name, state] : _state_vars)
   {
-    const auto name_it = std::find(input_names.begin(), input_names.end(), name);
-    mooseAssert(name_it != input_names.end(), "State variable is not a model input");
-    const auto entry_ndim = static_cast<int64_t>(
-        model().inputEntryShape(std::distance(input_names.begin(), name_it)).size());
+    const auto entry_ndim =
+        static_cast<int64_t>(model().inputEntryShape(model().inputIndex(name)).size());
     if (state.dim() == entry_ndim)
       continue;
     mooseAssert(state.dim() == entry_ndim + 1, "State variable has an unexpected batch shape");
@@ -974,13 +966,12 @@ NEML2ModelExecutor::solve(bool compute_derivative)
   try
   {
     // Evaluate the NEML2 material model. The value is always computed; the (comparatively
-    // expensive) derivatives are computed selectively:
-    //   - input Jacobian d(output)/d(input): only when MOOSE is assembling the Jacobian (compute_-
-    //     derivative). A pure residual evaluation skips it.
-    //   - parameter Jacobian d(output)/d(parameter): whenever any object requested it, on EVERY
-    //   pass,
-    //     because parameter derivatives are consumed as outputs (e.g. inverse-optimization
-    //     sensitivities) and must be current whenever they are read.
+    // expensive) derivatives only when an object retrieves them, on every evaluation, so that none
+    // is ever stale:
+    //   - input Jacobian d(output)/d(input): when an object retrieves an input derivative
+    //     (compute_derivative)
+    //   - parameter Jacobian d(output)/d(parameter): when an object retrieves a parameter
+    //     derivative, e.g. an inverse-optimization sensitivity
     // Each of jacobian()/param_jacobian() also returns the value, so we only fall back to the
     // value-only forward() when neither derivative is needed.
     TIME_SECTION("NEML2::solve", 1, "Evaluating the NEML2 model");

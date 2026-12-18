@@ -54,14 +54,8 @@ protected:
                                            std::is_same_v<T, RealEigenMatrix> ||
                                            std::is_same_v<T, BlockDiagonalMatrix>;
 
-  /// Rows and columns of a sub-batched output (a column of _rows values) or derivative block (see
-  /// NEML2DerivativeLayout)
-  int64_t _rows = 1;
-  int64_t _cols = 1;
-  /// Number of blocks of a BlockDiagonalMatrix, each _rows / _sites x _cols
-  int64_t _sites = 1;
-  /// Number of axes of a sub-batched output or derivative block per batch entry
-  int64_t _entry_ndim = 0;
+  /// Layout of a sub-batched output or derivative per batch entry
+  NEML2DerivativeLayout _layout;
 
   /// Copy one batch entry from contiguous row-major values
   void copyEntry(const Real * src, T & dest) const;

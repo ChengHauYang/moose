@@ -18,6 +18,7 @@
 #include <map>
 #include <vector>
 #include <utility>
+#include <optional>
 #include <cstddef>
 #include <filesystem>
 
@@ -27,6 +28,21 @@
 #include "neml2/csrc/dispatchers/DispatchedModel.h"
 #include "neml2/csrc/dispatchers/MPISimpleScheduler.h"
 #include "neml2/csrc/dispatchers/SimpleScheduler.h"
+
+/*
+ * Terms for the shapes of NEML2 variables, as used by the NEML2 interface:
+ *  - batch: the leading axes that NEML2 evaluates independently; MOOSE gives one batch entry per
+ *    quadrature point.
+ *  - base: the shape of one value of the variable's type, e.g. () for a scalar, (3) for a vector,
+ *    (6) for a symmetric rank-two tensor.
+ *  - sub-batch: axes of a variable within one batch entry, e.g. one value per slip system or per
+ *    size bin. A variable without them is plain.
+ *  - site: one position along the sub-batch axes.
+ *  - entry: what a variable holds per batch entry, of shape (*sub_batch, *base). MOOSE stores a
+ *    sub-batched entry as a RealEigenVector, site-major: all base values of the first site, then of
+ *    the second, and so on. An array variable that supplies it has one component per value, so its
+ *    count is the entry size.
+ */
 
 /**
  * Runtime-agnostic handle over a NEML2 v3 model.
@@ -331,35 +347,54 @@ makeNEML2ModelHandle(bool eager,
   return std::make_unique<AOTIModelHandle>(input, model, devices, batch_sizes, comm);
 }
 
+/// Block form of a derivative involving a sub-batched variable, as NEML2 reports it
+enum class NEML2DerivativeForm
+{
+  Plain,  ///< x is not sub-batched: one column block per site of y
+  Paired, ///< the sites of y and x are independent: one block per site
+  Full    ///< the sites are coupled: one block over all sites
+};
+
+/// "plain", "paired" or "full"
+std::string toString(NEML2DerivativeForm form);
+
 /**
- * Per-batch-entry layout of the derivative block of a NEML2 output y with respect to an input x
- * that involves a sub-batched variable, viewed as a row-major rows x cols matrix: the rows run over
- * y's (*sub_batch, *base), the columns over x's (*sub_batch, *base) for a "full" block and over x's
- * base only otherwise ("plain": x is plain-batch; "paired": the per-site blocks stacked).
+ * Per-batch-entry layout of a sub-batched NEML2 output, or of the derivative block of an output y
+ * with respect to an input x that involves a sub-batched variable.
+ *
+ * The values are n_blocks blocks of block_rows x block_cols, each row-major. The full matrix is
+ * rows() x cols(), with the blocks on its diagonal. Only a "paired" derivative has several blocks,
+ * one per site: its rows run over the site's (*base) of y and its columns over the site's (*base)
+ * of x. Otherwise there is one block, whose rows run over y's (*sub_batch, *base) and whose columns
+ * run over x's (*sub_batch, *base) for a "full" derivative and over x's (*base) for a "plain" one.
+ * An output is one column: block_cols = 1.
  */
 struct NEML2DerivativeLayout
 {
-  /// "plain", "paired" or "full", as reported by the model
-  std::string form;
-  /// Number of rows and columns of the per-entry block
-  int64_t rows = 1;
-  int64_t cols = 1;
+  /// The block form; empty for an output, and for a derivative that the model does not report
+  std::optional<NEML2DerivativeForm> form;
+  int64_t n_blocks = 1;
+  int64_t block_rows = 1;
+  int64_t block_cols = 1;
   /// Whether the rows / columns run over at least one axis (decides vector vs matrix storage
   /// independently of the extents, so that a one-site model keeps its MOOSE type)
   bool row_axes = false;
   bool col_axes = false;
-  /// Number of sites of the output
-  int64_t sites = 1;
   /// Whether either side is sub-batched
   bool sub_batched = false;
   /// Number of axes of NEML2's per-entry block (sub-batch and base axes of both sides)
   std::size_t ndim = 0;
 
-  /// The MOOSE material property type that holds the block:
-  ///  - BlockDiagonalMatrix for a "paired" block with a non-scalar base on either side, i.e.
-  ///    one (rows / sites) x cols block per site,
+  /// Size of the full matrix
+  int64_t rows() const { return n_blocks * block_rows; }
+  int64_t cols() const { return n_blocks * block_cols; }
+  /// Number of stored values per batch entry
+  int64_t size() const { return n_blocks * block_rows * block_cols; }
+
+  /// The MOOSE material property type that holds the values:
+  ///  - BlockDiagonalMatrix for a "paired" derivative with a non-scalar base on either side,
   ///  - RealEigenMatrix if it has both row and column axes,
-  ///  - RealEigenVector otherwise, including the diagonal of a "paired" block of scalars.
+  ///  - RealEigenVector otherwise, including the diagonal of a "paired" derivative of scalars.
   std::string mooseType() const;
 };
 
