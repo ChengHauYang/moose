@@ -233,6 +233,29 @@ For stateful variables, i.e., input variables needing values from previous time 
 
 It is worth noting that for [!param](/NEML2/derivatives) and [!param](/NEML2/parameter_derivatives), a pair of names must be specified for each entry. The first name in the pair denotes the quantity (NEML2 output variable) to take derivative of, and the second name in the pair denotes the quantity (NEML2 input variable or model parameter) to take derivative with respect to. Pairs are delimited by `;`.
 
+## Sub-batched variables id=sub_batch
+
+A NEML2 variable can hold several values of its base type at each quadrature point, e.g. one per slip system or per size bin, called *sites* here. Such a variable is a `RealEigenVector` in MOOSE: all components of the first site, then all components of the second, and so on. An input is read from the array variable of the same name if there is one, and from a material property otherwise.
+
+With the cpp-eager runtime, the NEML2 input file must declare the number of sites in `[Settings]/example_batch_shape`.
+
+Sub-batched variables can be evaluated in the volume, on boundaries and on interfaces, where each side reads its own values. They are not supported with Kokkos, and the action stops with an error.
+
+The type of a derivative follows from how the sites are coupled:
+
+| Output | Input | Sites | MOOSE type |
+| :----- | :---- | :---- | :--------- |
+| one value per site | one value per site | independent | `RealEigenVector`, the diagonal |
+| any other | any other | independent | `BlockDiagonalMatrix`, one block per site |
+| per site | not sub-batched | | `RealEigenMatrix`, or `RealEigenVector` if the input is a scalar |
+| any | per site | coupled | `RealEigenMatrix`, or `RealEigenVector` if the output is a single scalar |
+
+A `BlockDiagonalMatrix` stores only the blocks. MOOSE's array kernels do not accept it, and stop with an error if given one. A kernel that uses it requests a material property of that type and can
+
+- work with one block at a time (`block(i)`), as `ArraySiteFluxDivergence` in the test application does for the diffusion of several species, or
+- multiply it by a vector (`operator*`), or
+- form the full matrix (`dense()`), as `ArrayMaterialPropertySource` in the test application does because the Jacobian of an array kernel is a full matrix.
+
 ## Inspect NEML2 information
 
 The command-line option `--parse-neml2-only` can be used to inspect the NEML2 material model *without* running the entire simulation, i.e.

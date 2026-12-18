@@ -163,20 +163,26 @@
     to = 'effective_separation'
     exponent = 2.0
   []
-  [traction]
-    type = BilinearTraction
-    traction = 'interface_traction'
+  [damage_envelope]
+    type = BilinearDamage
     critical_separation = 'critical_separation'
     full_separation = 'full_separation'
-    normal_penetration = 'normal_penetration'
-    penalty_stiffness = 1e5
+  []
+  [damage_update]
+    type = BackwardEulerViscousDamage
     time = 't'
     #viscosity = 0.0001
     viscosity = 0.001
   []
+  [traction]
+    type = BilinearTraction
+    traction = 'interface_traction'
+    normal_penetration = 'normal_penetration'
+    penalty_stiffness = 1e5
+  []
   [czm]
     type = ComposedModel
-    models = 'decompose tangential_separation macaulay_n effective_separation traction'
+    models = 'decompose tangential_separation macaulay_n effective_separation damage_envelope damage_update traction'
     additional_outputs = 'damage'
   []
 []

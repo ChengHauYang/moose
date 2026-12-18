@@ -18,6 +18,7 @@
 #include <map>
 #include <vector>
 #include <utility>
+#include <optional>
 #include <cstddef>
 #include <filesystem>
 
@@ -27,6 +28,21 @@
 #include "neml2/csrc/dispatchers/DispatchedModel.h"
 #include "neml2/csrc/dispatchers/MPISimpleScheduler.h"
 #include "neml2/csrc/dispatchers/SimpleScheduler.h"
+
+/*
+ * Terms for the shapes of NEML2 variables, as used by the NEML2 interface:
+ *  - batch: the leading axes that NEML2 evaluates independently; MOOSE gives one batch entry per
+ *    quadrature point.
+ *  - base: the shape of one value of the variable's type, e.g. () for a scalar, (3) for a vector,
+ *    (6) for a symmetric rank-two tensor.
+ *  - sub-batch: axes of a variable within one batch entry, e.g. one value per slip system or per
+ *    size bin. A variable without them is plain.
+ *  - site: one position along the sub-batch axes.
+ *  - entry: what a variable holds per batch entry, of shape (*sub_batch, *base). MOOSE stores a
+ *    sub-batched entry as a RealEigenVector, site-major: all base values of the first site, then of
+ *    the second, and so on. An array variable that supplies it has one component per value, so its
+ *    count is the entry size.
+ */
 
 /**
  * Runtime-agnostic handle over a NEML2 v3 model.
@@ -55,6 +71,28 @@ public:
   virtual const std::vector<std::vector<int64_t>> & input_base_shapes() const = 0;
   virtual const std::vector<std::vector<int64_t>> & output_base_shapes() const = 0;
   virtual const std::map<std::string, std::vector<int64_t>> & parameter_base_shapes() const = 0;
+  /// Per-variable sub-batch shapes, parallel to the names (empty = plain batch). Each variable is
+  /// laid out (*batch, *sub_batch_shape, *base_shape). On cpp-eager an empty entry means "not
+  /// declared in the NEML2 input's [Settings]/example_batch_shape" rather than plain batch.
+  virtual const std::vector<std::vector<int64_t>> & input_sub_batch_shapes() const = 0;
+  virtual const std::vector<std::vector<int64_t>> & output_sub_batch_shapes() const = 0;
+  /// Block form ("plain", "paired" or "full") of each derivative pair, keyed [output][input]. On
+  /// cpp-aoti only the compiled pairs are present; cpp-eager reports every pair.
+  virtual const std::map<std::string, std::map<std::string, std::string>> &
+  derivative_forms() const = 0;
+  ///@}
+
+  /// @name Per-batch-entry layout of a variable
+  ///@{
+  /// Index of input / output variable \p name; stops if the model has none
+  std::size_t inputIndex(const std::string & name) const;
+  std::size_t outputIndex(const std::string & name) const;
+  /// The full entry shape (*sub_batch_shape, *base_shape) of input / output \p i
+  std::vector<int64_t> inputEntryShape(std::size_t i) const;
+  std::vector<int64_t> outputEntryShape(std::size_t i) const;
+  /// Number of values per batch entry of input / output \p i
+  int64_t inputEntrySize(std::size_t i) const;
+  int64_t outputEntrySize(std::size_t i) const;
   ///@}
 
   /// @name Evaluation
@@ -63,9 +101,12 @@ public:
   /// search, damping, JFNK residuals -- to skip the (comparatively expensive) derivative.
   virtual std::map<std::string, at::Tensor>
   value(const std::map<std::string, at::Tensor> & inputs) const = 0;
-  /// Evaluate the model and its full input Jacobian.
+  /// Evaluate the model and its input Jacobian. \p derivatives lists the requested pairs as
+  /// "output:input" specs; cpp-eager computes only those (a sub-batched input is differentiated only
+  /// when named), cpp-aoti computes the pairs the artifact was compiled with.
   virtual std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
-  jacobian(const std::map<std::string, at::Tensor> & inputs) const = 0;
+  jacobian(const std::map<std::string, at::Tensor> & inputs,
+           const std::vector<std::string> & derivatives) const = 0;
   /// Evaluate the model and its parameter Jacobian (d output / d parameter).
   virtual std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
   param_jacobian(const std::map<std::string, at::Tensor> & inputs) const = 0;
@@ -106,11 +147,26 @@ public:
   {
     return _m.parameter_base_shapes();
   }
+  const std::vector<std::vector<int64_t>> & input_sub_batch_shapes() const override
+  {
+    return _m.input_sub_batch_shapes();
+  }
+  const std::vector<std::vector<int64_t>> & output_sub_batch_shapes() const override
+  {
+    return _m.output_sub_batch_shapes();
+  }
+
+  const std::map<std::string, std::map<std::string, std::string>> &
+  derivative_forms() const override
+  {
+    return _m.derivative_forms();
+  }
 
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
-  jacobian(const std::map<std::string, at::Tensor> & inputs) const override
+  jacobian(const std::map<std::string, at::Tensor> & inputs,
+           const std::vector<std::string> & derivatives) const override
   {
-    return _m.jacobian(inputs);
+    return _m.jacobian(inputs, derivatives);
   }
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
   param_jacobian(const std::map<std::string, at::Tensor> & inputs) const override
@@ -172,9 +228,24 @@ public:
   {
     return _m.parameter_base_shapes();
   }
+  const std::vector<std::vector<int64_t>> & input_sub_batch_shapes() const override
+  {
+    return _m.input_sub_batch_shapes();
+  }
+  const std::vector<std::vector<int64_t>> & output_sub_batch_shapes() const override
+  {
+    return _m.output_sub_batch_shapes();
+  }
+
+  const std::map<std::string, std::map<std::string, std::string>> &
+  derivative_forms() const override
+  {
+    return _m.derivative_forms();
+  }
 
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
-  jacobian(const std::map<std::string, at::Tensor> & inputs) const override;
+  jacobian(const std::map<std::string, at::Tensor> & inputs,
+           const std::vector<std::string> & derivatives) const override;
   std::pair<std::map<std::string, at::Tensor>, neml2::aoti::VariablePairJacobian>
   param_jacobian(const std::map<std::string, at::Tensor> & inputs) const override;
   void set_parameter(const std::string & name, const at::Tensor & value) override;
@@ -275,5 +346,66 @@ makeNEML2ModelHandle(bool eager,
     return std::make_unique<EagerModelHandle>(input, model, at::Device(devices.at(0)), load);
   return std::make_unique<AOTIModelHandle>(input, model, devices, batch_sizes, comm);
 }
+
+/// Block form of a derivative involving a sub-batched variable, as NEML2 reports it
+enum class NEML2DerivativeForm
+{
+  Plain,  ///< x is not sub-batched: one column block per site of y
+  Paired, ///< the sites of y and x are independent: one block per site
+  Full    ///< the sites are coupled: one block over all sites
+};
+
+/// "plain", "paired" or "full"
+std::string toString(NEML2DerivativeForm form);
+
+/**
+ * Per-batch-entry layout of a sub-batched NEML2 output, or of the derivative block of an output y
+ * with respect to an input x that involves a sub-batched variable.
+ *
+ * The values are n_blocks blocks of block_rows x block_cols, each row-major. The full matrix is
+ * rows() x cols(), with the blocks on its diagonal. Only a "paired" derivative has several blocks,
+ * one per site: its rows run over the site's (*base) of y and its columns over the site's (*base)
+ * of x. Otherwise there is one block, whose rows run over y's (*sub_batch, *base) and whose columns
+ * run over x's (*sub_batch, *base) for a "full" derivative and over x's (*base) for a "plain" one.
+ * An output is one column: block_cols = 1.
+ */
+struct NEML2DerivativeLayout
+{
+  /// The block form; empty for an output, and for a derivative that the model does not report
+  std::optional<NEML2DerivativeForm> form;
+  int64_t n_blocks = 1;
+  int64_t block_rows = 1;
+  int64_t block_cols = 1;
+  /// Whether the rows / columns run over at least one axis (decides vector vs matrix storage
+  /// independently of the extents, so that a one-site model keeps its MOOSE type)
+  bool row_axes = false;
+  bool col_axes = false;
+  /// Whether either side is sub-batched
+  bool sub_batched = false;
+  /// Number of axes of NEML2's per-entry block (sub-batch and base axes of both sides)
+  std::size_t ndim = 0;
+
+  /// Size of the full matrix
+  int64_t rows() const { return n_blocks * block_rows; }
+  int64_t cols() const { return n_blocks * block_cols; }
+  /// Number of stored values per batch entry
+  int64_t size() const { return n_blocks * block_rows * block_cols; }
+
+  /// The MOOSE material property type that holds the values:
+  ///  - BlockDiagonalMatrix for a "paired" derivative with a non-scalar base on either side,
+  ///  - RealEigenMatrix if it has both row and column axes,
+  ///  - RealEigenVector otherwise, including the diagonal of a "paired" derivative of scalars.
+  std::string mooseType() const;
+};
+
+/// Whether the derivative of output \p y with respect to input \p x involves a sub-batched variable
+bool neml2DerivativeIsSubBatched(const NEML2ModelHandle & model,
+                                 const std::string & y,
+                                 const std::string & x);
+
+/// The layout of the derivative of output \p y with respect to input \p x (see
+/// NEML2DerivativeLayout). Its form is empty when the model does not report the pair.
+NEML2DerivativeLayout
+neml2DerivativeLayout(const NEML2ModelHandle & model, const std::string & y, const std::string & x);
 
 #endif // NEML2_ENABLED

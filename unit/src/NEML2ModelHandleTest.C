@@ -63,8 +63,9 @@ TEST_P(NEML2AOTIDynamicBatchTest, ImplicitIFT)
     inputs["neml2_strain"] = ((step + 1) * strain).reshape(strain_shape);
     reference_inputs["neml2_strain"] = (step + 1) * strain;
 
-    auto [out, jacobian] = model.jacobian(inputs);
-    auto [expected, expected_jacobian] = reference.jacobian(reference_inputs);
+    const std::vector<std::string> derivatives = {"neml2_stress:neml2_strain"};
+    auto [out, jacobian] = model.jacobian(inputs, derivatives);
+    auto [expected, expected_jacobian] = reference.jacobian(reference_inputs, derivatives);
     const auto & stress = libmesh_map_find(out, "neml2_stress");
     const auto & tangent =
         libmesh_map_find(libmesh_map_find(jacobian, "neml2_stress"), "neml2_strain");

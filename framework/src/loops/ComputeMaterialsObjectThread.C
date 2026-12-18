@@ -286,6 +286,21 @@ ComputeMaterialsObjectThread::onInterface(const Elem * elem, unsigned int side, 
           neighbor_side);
   }
 
+  // Interface materials that write the neighbor side, e.g. to publish properties there that a
+  // neighbor material cannot provide. Their stateful properties live in the neighbor storage, so
+  // initialize (or restore) them there, at the neighbor's side.
+  if (_has_neighbor_stateful_props && neighbor->active() &&
+      _interface_materials.hasActiveBoundaryObjects(bnd_id, _tid))
+  {
+    std::vector<std::shared_ptr<MaterialBase>> neighbor_writers;
+    for (const auto & mat : _interface_materials.getActiveBoundaryObjects(bnd_id, _tid))
+      if (mat->materialDataType() == Moose::NEIGHBOR_MATERIAL_DATA)
+        neighbor_writers.push_back(mat);
+    if (!neighbor_writers.empty())
+      _neighbor_material_props.initStatefulProps(
+          _tid, neighbor_writers, face_n_points, *neighbor, neighbor_side);
+  }
+
   // Interface Materials. Make sure we do these after neighbors
   if (_has_bnd_stateful_props && _interface_materials.hasActiveBoundaryObjects(bnd_id, _tid))
     _bnd_material_props.initStatefulProps(
