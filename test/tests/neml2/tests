@@ -1185,6 +1185,27 @@
       valgrind = none
     []
   []
+  [sub_batch_kokkos]
+    requirement = 'The framework shall stop with an error that names sub-batching as the reason when a NEML2 model with sub-batched variables is used with the Kokkos'
+    [input_backend]
+      detail = 'input backend'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/all/input_backend=kokkos'
+      expect_err = 'Sub-batched NEML2 variables are not supported with Kokkos, and x~1 is sub-batched.'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [output_backend]
+      detail = 'or output backend.'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/all/output_backend=kokkos'
+      expect_err = 'Sub-batched NEML2 variables are not supported with Kokkos, and x is sub-batched.'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
   [sub_batch_blocks]
     requirement = 'The framework shall provide a derivative that couples vectors within each site of a sub-batched NEML2 variable as a block-diagonal material property, and'
     [eager]

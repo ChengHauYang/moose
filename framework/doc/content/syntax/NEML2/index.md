@@ -239,6 +239,8 @@ A NEML2 variable can hold several values of its base type at each quadrature poi
 
 With the cpp-eager runtime, the NEML2 input file must declare the number of sites in `[Settings]/example_batch_shape`.
 
+Sub-batched variables can be evaluated in the volume, on boundaries and on interfaces, where each side reads its own values. They are not supported with Kokkos, and the action stops with an error.
+
 The type of a derivative follows from how the sites are coupled:
 
 | Output | Input | Sites | MOOSE type |

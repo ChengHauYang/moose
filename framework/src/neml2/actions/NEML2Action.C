@@ -352,6 +352,16 @@ NEML2Action::act()
     const bool use_kokkos_inputs = getParam<MooseEnum>("input_backend") == "kokkos";
     if (use_kokkos_inputs)
     {
+      std::vector<std::string> sub_batched;
+      for (const auto & input : _inputs)
+        if (input.sub_batched)
+          sub_batched.push_back(lagName(input.name, input.history_order));
+      if (!sub_batched.empty())
+        paramError("input_backend",
+                   "Sub-batched NEML2 variables are not supported with Kokkos, and ",
+                   MooseUtils::join(sub_batched, ", "),
+                   sub_batched.size() == 1 ? " is" : " are",
+                   " sub-batched.");
 #ifndef MOOSE_KOKKOS_ENABLED
       paramError("input_backend",
                  "The Kokkos input backend is unavailable because MOOSE was built "
@@ -754,6 +764,23 @@ NEML2Action::act()
             },
             true);
     };
+
+    if (use_kokkos)
+    {
+      std::vector<std::string> sub_batched;
+      for (const auto & output : _outputs)
+        if (output.sub_batched)
+          sub_batched.push_back(output.name);
+      for (const auto & deriv : _derivs)
+        if (deriv.sub_batched)
+          sub_batched.push_back(deriv.name);
+      if (!sub_batched.empty())
+        paramError("output_backend",
+                   "Sub-batched NEML2 variables are not supported with Kokkos, and ",
+                   MooseUtils::join(sub_batched, ", "),
+                   sub_batched.size() == 1 ? " is" : " are",
+                   " sub-batched.");
+    }
 
     // NEML2ToMOOSE output retrievers
     for (const auto & output : _outputs)
