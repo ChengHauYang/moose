@@ -1325,6 +1325,15 @@
       capabilities = 'libtorch & neml2'
       valgrind = none
     []
+    [boundary]
+      detail = 'with the derivatives also used on an external boundary,'
+      type = PetscJacobianTester
+      input = 'sub_batch_coupled.i'
+      cli_args = "NEML2/all/boundary=right BCs/u_right/type=ArrayMaterialPropertyBC BCs/u_right/variable=u BCs/u_right/boundary=right BCs/u_right/source=p BCs/u_right/source_derivative=dp/du BCs/u_right/v=v BCs/u_right/source_coupled_derivatives=dp/dv"
+      run_sim = true
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
     [missing_pair]
       detail = 'and stop with an error when a requested derivative was not compiled into the artifact,'
       type = RunException
