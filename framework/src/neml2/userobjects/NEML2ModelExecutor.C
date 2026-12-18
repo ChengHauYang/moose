@@ -273,10 +273,6 @@ NEML2ModelExecutor::reshapeSubBatchedInput(const std::size_t i, const at::Tensor
 {
   const auto shape = model().inputEntryShape(i);
   const auto l = model().inputEntrySize(i);
-  // At the initial evaluation an old property may not have its size yet (see
-  // MOOSEQuantityToNEML2::gatheredData); like a plain old value, it starts at zero
-  if (_t_step == 0 && val.dim() == 2 && val.size(1) == 0)
-    return at::zeros(shape, val.options());
   if (val.dim() != 2 || val.size(1) != l)
     mooseError("NEML2 input '",
                model().input_names()[i],

@@ -209,7 +209,6 @@ MOOSEQuantityToNEML2<T, state>::initialize()
   _buffer.clear();
   _entry_size = 0;
   _n_entries = 0;
-  _unsized_entries.clear();
   _visited_elem_sides.clear();
 }
 
@@ -271,15 +270,8 @@ MOOSEQuantityToNEML2<T, state>::gatherQp(const unsigned int qp, const DataSource
   if constexpr (is_eigen_vector)
   {
     const auto & v = qpData(qp, source);
-    // At the initial evaluation MOOSE has not sized the old properties on the neighbor side of an
-    // interface. Like plain old values, they start at zero (see gatheredData()).
-    if (v.size() == 0 && _t_step == 0)
-      _unsized_entries.push_back(_n_entries);
-    else
-    {
-      checkEntrySize(v.size());
-      _buffer.insert(_buffer.end(), v.data(), v.data() + v.size());
-    }
+    checkEntrySize(v.size());
+    _buffer.insert(_buffer.end(), v.data(), v.data() + v.size());
     ++_n_entries;
   }
   else
@@ -290,7 +282,7 @@ template <typename T, unsigned int state>
 void
 MOOSEQuantityToNEML2<T, state>::checkEntrySize(const std::size_t size)
 {
-  if (_n_entries == _unsized_entries.size())
+  if (_n_entries == 0)
     _entry_size = size;
   else if (size != _entry_size)
     mooseError("The MOOSE quantity '",
@@ -316,8 +308,6 @@ MOOSEQuantityToNEML2<T, state>::threadJoin(const UserObject & uo)
   {
     if (m2n._entry_size)
       checkEntrySize(m2n._entry_size);
-    for (const auto i : m2n._unsized_entries)
-      _unsized_entries.push_back(_n_entries + i);
     _n_entries += m2n._n_entries;
   }
   _buffer.insert(_buffer.end(), m2n._buffer.begin(), m2n._buffer.end());
@@ -356,22 +346,7 @@ MOOSEQuantityToNEML2<T, state>::gatheredData() const
     // executor reshapes it to the model's (N, *sub_batch, *base).
     const auto n = static_cast<int64_t>(_n_entries);
     const auto l = static_cast<int64_t>(_entry_size);
-    if (_unsized_entries.empty())
-      return at::from_blob(const_cast<Real *>(_buffer.data()), {n, l}, opts);
-
-    auto data = at::zeros({n, l}, opts);
-    auto * const dst = data.template data_ptr<Real>();
-    const auto * src = _buffer.data();
-    auto unsized = _unsized_entries.begin();
-    for (const auto i : make_range(n))
-      if (unsized != _unsized_entries.end() && *unsized == static_cast<std::size_t>(i))
-        ++unsized;
-      else
-      {
-        std::copy_n(src, l, dst + i * l);
-        src += l;
-      }
-    return data;
+    return at::from_blob(const_cast<Real *>(_buffer.data()), {n, l}, opts);
   }
   else
     return NEML2Utils::fromBlob(_buffer);

@@ -1,6 +1,10 @@
-# The model of sub_batch.i evaluated only on the interface between two blocks, with a different
-# initial x and a different source s on each side. Old values are needed on both sides. Each site
-# follows x_n = (x_{n-1} + dt s) / (1 + dt), and y = sum_i x_i.
+# A NEML2 model with a sub-batched state x (models/sub_batch_decay_sites.i) evaluated only on the
+# interface between two blocks, with a different initial x, source s and per-site input r on each
+# side. r is an array variable, constant in each block, so the neighbor side must read its own
+# value. Old values are needed on both sides. Each site follows
+#   x_n = (x_{n-1} + dt s r_i) / (1 + dt),
+# y = sum_i x_i, and dy/ds = dt sum_i r_i / (1 + dt).
+# A: x0 = 1 2 3 4, s = 1, r = 1 2 1 2;  B: x0 = 5 6 7 8, s = 3, r = 2 2 2 1.
 
 [Mesh]
   [gmg]
@@ -25,16 +29,18 @@
     bottom_left = '0.5 0 0'
     top_right = '1 1 0'
   []
-  [break]
-    type = BreakMeshByBlockGenerator
+  [interface]
+    type = SideSetsBetweenSubdomainsGenerator
     input = B
-    split_interface = true
+    primary_block = 'A'
+    paired_block = 'B'
+    new_boundary = 'A_B'
   []
 []
 
 [NEML2]
   eager = true
-  input = 'models/sub_batch_decay.i'
+  input = 'models/sub_batch_decay_sites.i'
   [all]
     model = 'model'
     device = 'cpu'
@@ -43,8 +49,9 @@
     volume = false
     initialize_outputs = 'x'
     initialize_output_values = 'x0'
-    inputs = 's'
-    input_types = 'MATERIAL'
+    inputs = 's r'
+    input_types = 'MATERIAL VARIABLE'
+    derivatives = 'y s'
   []
 []
 
@@ -77,6 +84,21 @@
 
 [Variables]
   [u]
+  []
+[]
+
+[ICs]
+  [r_A]
+    type = ArrayConstantIC
+    variable = r
+    value = '1 2 1 2'
+    block = 'A'
+  []
+  [r_B]
+    type = ArrayConstantIC
+    variable = r
+    value = '2 2 2 1'
+    block = 'B'
   []
 []
 
@@ -121,14 +143,43 @@
     interface_value_type = secondary
     execute_on = TIMESTEP_END
   []
+  [dyds_A_qp]
+    type = InterfaceQpMaterialPropertyRealUO
+    property = 'dy/ds'
+    property_neighbor = 'dy/ds'
+    boundary = 'A_B'
+    interface_value_type = primary
+    execute_on = TIMESTEP_END
+  []
+  [dyds_B_qp]
+    type = InterfaceQpMaterialPropertyRealUO
+    property = 'dy/ds'
+    property_neighbor = 'dy/ds'
+    boundary = 'A_B'
+    interface_value_type = secondary
+    execute_on = TIMESTEP_END
+  []
 []
 
 [AuxVariables]
+  [r]
+    order = CONSTANT
+    family = MONOMIAL
+    components = 4
+  []
   [y_A]
     order = CONSTANT
     family = MONOMIAL
   []
   [y_B]
+    order = CONSTANT
+    family = MONOMIAL
+  []
+  [dyds_A]
+    order = CONSTANT
+    family = MONOMIAL
+  []
+  [dyds_B]
     order = CONSTANT
     family = MONOMIAL
   []
@@ -149,6 +200,20 @@
     interface_uo_name = y_B_qp
     execute_on = TIMESTEP_END
   []
+  [dyds_A]
+    type = InterfaceValueUserObjectAux
+    variable = dyds_A
+    boundary = 'A_B'
+    interface_uo_name = dyds_A_qp
+    execute_on = TIMESTEP_END
+  []
+  [dyds_B]
+    type = InterfaceValueUserObjectAux
+    variable = dyds_B
+    boundary = 'A_B'
+    interface_uo_name = dyds_B_qp
+    execute_on = TIMESTEP_END
+  []
 []
 
 [Postprocessors]
@@ -160,6 +225,16 @@
   [y_B]
     type = SideAverageValue
     variable = y_B
+    boundary = 'A_B'
+  []
+  [dyds_A]
+    type = SideAverageValue
+    variable = dyds_A
+    boundary = 'A_B'
+  []
+  [dyds_B]
+    type = SideAverageValue
+    variable = dyds_B
     boundary = 'A_B'
   []
 []

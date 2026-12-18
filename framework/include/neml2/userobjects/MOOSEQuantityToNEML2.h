@@ -134,12 +134,10 @@ protected:
   std::conditional_t<is_eigen_vector, std::vector<Real>, std::vector<T>> _buffer;
 
   ///@{
-  /// For a sub-batched input: number of values per quadrature point (0 = not known yet), number of
-  /// quadrature points gathered, and those whose property MOOSE has not sized yet, which are not in
-  /// the buffer
+  /// For a sub-batched input: number of values per quadrature point (0 = not known yet) and number
+  /// of quadrature points gathered
   std::size_t _entry_size = 0;
   std::size_t _n_entries = 0;
-  std::vector<std::size_t> _unsized_entries;
   ///@}
 
   /// Element-side keys already gathered in this iteration

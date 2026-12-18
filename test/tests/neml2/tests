@@ -1177,14 +1177,12 @@
       restep = false
     []
     [interface]
-      detail = 'and on an interface with a different state and input on each side.'
+      detail = 'and on an interface with a different state, material input, array variable input and derivative on each side.'
       type = CSVDiff
       input = 'sub_batch_interface.i'
       csvdiff = 'sub_batch_interface_out.csv'
       capabilities = 'libtorch & neml2'
       valgrind = none
-      # the sides of a split interface lose their neighbors when recovering
-      recover = false
     []
   []
   [sub_batch_blocks]
