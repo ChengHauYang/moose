@@ -23,6 +23,7 @@ public:
   MaterialPropertySourceArrayCoupling(const InputParameters & parameters);
 
 protected:
+  virtual void initialSetup() override;
   virtual Real computeQpResidual() override;
   virtual Real computeQpJacobian() override;
   virtual RealEigenVector computeQpOffDiagJacobianArray(const ArrayMooseVariable & jvar) override;
@@ -34,4 +35,7 @@ protected:
 
   /// The coupled array variable number
   const unsigned int _u_var;
+
+  /// Its number of components
+  const unsigned int _u_count;
 };

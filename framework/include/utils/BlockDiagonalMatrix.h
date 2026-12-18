@@ -10,6 +10,7 @@
 #pragma once
 
 #include "DataIO.h"
+#include "MooseError.h"
 #include "MooseTypes.h"
 
 #include <vector>
@@ -71,6 +72,18 @@ private:
   friend void dataStore<BlockDiagonalMatrix>(std::ostream &, BlockDiagonalMatrix &, void *);
   friend void dataLoad<BlockDiagonalMatrix>(std::istream &, BlockDiagonalMatrix &, void *);
 };
+
+/**
+ * A site-major vector, holding all values of the first site, then all of the second, and so on, viewed
+ * as an \p n_sites x (size / n_sites) row-major matrix: row i holds the values of site i.
+ */
+inline Eigen::Map<const BlockDiagonalMatrix::RowMajorMatrix>
+siteMajorView(const RealEigenVector & v, const std::size_t n_sites)
+{
+  mooseAssert(n_sites > 0 && static_cast<std::size_t>(v.size()) % n_sites == 0,
+              "The values do not split into the sites");
+  return {v.data(), static_cast<Eigen::Index>(n_sites), v.size() / static_cast<Eigen::Index>(n_sites)};
+}
 
 template <>
 void dataStore(std::ostream & stream, BlockDiagonalMatrix & m, void * context);

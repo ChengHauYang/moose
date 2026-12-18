@@ -1249,13 +1249,19 @@
       valgrind = none
     []
     [wrong_size]
-      detail = 'or when an array kernel is given a derivative of the wrong size.'
+      detail = 'when an array kernel is given a derivative of the wrong size,'
       type = RunException
       input = 'sub_batch_blocks.i'
       cli_args = 'Kernels/u_source/type=ArrayReaction Kernels/u_source/reaction_coefficient=dm/dw'
       expect_err = 'The size \(2\) of material property .dm/dw. declared by material'
       capabilities = 'libtorch & neml2'
       valgrind = none
+    []
+    [wrong_block_layout]
+      detail = 'or when a kernel is given blocks of the wrong shape with the right number of values.'
+      type = RunException
+      input = 'sub_batch_block_layout.i'
+      expect_err = 'Has 2 blocks of 6 x 6; it needs 4 blocks of 3 x 3.'
     []
   []
   [sub_batch_moving]
@@ -1330,11 +1336,20 @@
       valgrind = none
     []
     [wrong_count]
-      detail = 'or when the array variable supplying a sub-batched input has the wrong number of components.'
+      detail = 'when the array variable supplying a sub-batched input has the wrong number of components,'
       type = RunException
       input = 'sub_batch_coupled.i'
       cli_args = 'Variables/u/components=2'
       expect_err = "The NEML2 input 'u' is sub-batched with 3 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_derivative_size]
+      detail = 'or when a kernel is given a derivative with respect to an array variable of the wrong size.'
+      type = RunException
+      input = 'sub_batch_coupled.i'
+      cli_args = "Materials/short/type=GenericConstantArray Materials/short/prop_name=short Materials/short/prop_value='1 2' Kernels/v_c/source_array_derivative=short"
+      expect_err = 'The size \(2\) of material property .short. declared by material'
       capabilities = 'libtorch & neml2'
       valgrind = none
     []

@@ -8,6 +8,7 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #include "ArrayMaterialPropertySource.h"
+#include "VariableSizeMaterialPropertiesInterface.h"
 
 registerMooseObject("MooseTestApp", ArrayMaterialPropertySource);
 
@@ -58,6 +59,25 @@ ArrayMaterialPropertySource::ArrayMaterialPropertySource(const InputParameters &
   }
 }
 
+void
+ArrayMaterialPropertySource::initialSetup()
+{
+  const auto blocks = blockRestricted() ? blockIDs() : meshBlockIDs();
+  const auto & warehouse = _fe_problem.getMaterialWarehouse();
+  Moose::checkArrayMaterialPropertySize(*this, warehouse, blocks, "source", _count, false);
+  Moose::checkArrayMaterialPropertySize(
+      *this, warehouse, blocks, "source_derivative", _count, !_dsource_du.vector);
+}
+
+void
+ArrayMaterialPropertySource::checkSize(const RealEigenVector & v, const std::string & what) const
+{
+  // The setup check does not see materials without a size interface, nor the coupled derivatives
+  if (static_cast<unsigned int>(v.size()) != _count)
+    mooseError(
+        "The ", what, " has ", v.size(), " values; it needs one per component (", _count, ").");
+}
+
 ArrayMaterialPropertySource::Derivative
 ArrayMaterialPropertySource::getDerivative(const MaterialPropertyName & name)
 {
@@ -93,6 +113,8 @@ ArrayMaterialPropertySource::dense(const Derivative & d, const unsigned int cols
 void
 ArrayMaterialPropertySource::computeQpResidual(RealEigenVector & residual)
 {
+  if (_i == 0)
+    checkSize(_source[_qp], "source");
   residual = -_source[_qp] * _test[_i][_qp];
 }
 
@@ -102,6 +124,7 @@ ArrayMaterialPropertySource::computeQpJacobian()
   const RealEigenVector d = _dsource_du.vector
                                 ? (*_dsource_du.vector)[_qp]
                                 : RealEigenVector(dense(_dsource_du, _count).diagonal());
+  checkSize(d, "source derivative");
   return -d * _phi[_j][_qp] * _test[_i][_qp];
 }
 
@@ -112,7 +135,10 @@ ArrayMaterialPropertySource::computeQpOffDiagJacobian(const MooseVariableFEBase 
     return -dense(_dsource_du, _count) * _phi[_j][_qp] * _test[_i][_qp];
   for (const auto i : index_range(_v_vars))
     if (jvar.number() == _v_vars[i])
+    {
+      checkSize((*_dsource_dv[i])[_qp], "derivative of the source with respect to '" + jvar.name() + "'");
       return -(*_dsource_dv[i])[_qp] * _phi[_j][_qp] * _test[_i][_qp];
+    }
   for (const auto i : index_range(_w_vars))
     if (jvar.number() == _w_vars[i])
       return -dense(_dsource_dw[i], jvar.count()) * _phi[_j][_qp] * _test[_i][_qp];

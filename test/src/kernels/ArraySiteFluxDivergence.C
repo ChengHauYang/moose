@@ -38,22 +38,58 @@ ArraySiteFluxDivergence::initialSetup()
   Moose::checkArrayMaterialPropertySize(*this,
                                         _fe_problem.getMaterialWarehouse(),
                                         blockRestricted() ? blockIDs() : meshBlockIDs(),
+                                        "flux",
+                                        Moose::dim * _count,
+                                        /*is_matrix=*/false);
+  Moose::checkArrayMaterialPropertySize(*this,
+                                        _fe_problem.getMaterialWarehouse(),
+                                        blockRestricted() ? blockIDs() : meshBlockIDs(),
                                         "flux_derivative",
-                                        3 * _count,
+                                        Moose::dim * _count,
                                         /*is_matrix=*/true);
+}
+
+void
+ArraySiteFluxDivergence::checkSizes() const
+{
+  // The setup check sees only the full size, and does not see materials without a size interface
+  const auto & q = _flux[_qp];
+  const auto & dq = _dflux_dgrad[_qp];
+  if (q.size() != Moose::dim * _count)
+    paramError("flux", "Has ", q.size(), " values; it needs ", Moose::dim * _count, ".");
+  if (dq.numBlocks() != _count || dq.blockRows() != Moose::dim || dq.blockCols() != Moose::dim)
+    paramError("flux_derivative",
+               "Has ",
+               dq.numBlocks(),
+               " blocks of ",
+               dq.blockRows(),
+               " x ",
+               dq.blockCols(),
+               "; it needs ",
+               _count,
+               " blocks of ",
+               Moose::dim,
+               " x ",
+               Moose::dim,
+               ".");
 }
 
 void
 ArraySiteFluxDivergence::computeQpResidual(RealEigenVector & residual)
 {
+  if (_i == 0)
+    checkSizes();
+  const auto flux = siteMajorView(_flux[_qp], _count);
   for (const auto i : make_range(_count))
     for (const auto d : make_range(Moose::dim))
-      residual(i) += _flux[_qp](Moose::dim * i + d) * _grad_test[_i][_qp](d);
+      residual(i) += flux(i, d) * _grad_test[_i][_qp](d);
 }
 
 RealEigenVector
 ArraySiteFluxDivergence::computeQpJacobian()
 {
+  if (_i == 0 && _j == 0)
+    checkSizes();
   RealEigenVector jacobian = RealEigenVector::Zero(_count);
   for (const auto i : make_range(_count))
   {

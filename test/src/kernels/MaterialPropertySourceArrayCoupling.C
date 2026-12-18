@@ -8,6 +8,7 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #include "MaterialPropertySourceArrayCoupling.h"
+#include "VariableSizeMaterialPropertiesInterface.h"
 
 registerMooseObject("MooseTestApp", MaterialPropertySourceArrayCoupling);
 
@@ -33,8 +34,20 @@ MaterialPropertySourceArrayCoupling::MaterialPropertySourceArrayCoupling(
     _source(getMaterialProperty<Real>("source")),
     _dsource_dv(getMaterialProperty<Real>("source_derivative")),
     _dsource_du(getMaterialProperty<RealEigenVector>("source_array_derivative")),
-    _u_var(coupled("u"))
+    _u_var(coupled("u")),
+    _u_count(getArrayVar("u", 0)->count())
 {
+}
+
+void
+MaterialPropertySourceArrayCoupling::initialSetup()
+{
+  Moose::checkArrayMaterialPropertySize(*this,
+                                        _fe_problem.getMaterialWarehouse(),
+                                        blockRestricted() ? blockIDs() : meshBlockIDs(),
+                                        "source_array_derivative",
+                                        _u_count,
+                                        /*is_matrix=*/false);
 }
 
 Real
@@ -53,6 +66,15 @@ RealEigenVector
 MaterialPropertySourceArrayCoupling::computeQpOffDiagJacobianArray(const ArrayMooseVariable & jvar)
 {
   if (jvar.number() == _u_var)
+  {
+    if (_dsource_du[_qp].size() != _u_count)
+      paramError("source_array_derivative",
+                 "Has ",
+                 _dsource_du[_qp].size(),
+                 " values; it needs one per component of 'u' (",
+                 _u_count,
+                 ").");
     return -_dsource_du[_qp] * _phi[_j][_qp] * _test[_i][_qp];
+  }
   return RealEigenVector::Zero(jvar.count());
 }

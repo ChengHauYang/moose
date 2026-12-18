@@ -31,6 +31,9 @@ protected:
   virtual void computeQpResidual(RealEigenVector & residual) override;
   virtual RealEigenVector computeQpJacobian() override;
 
+  /// Check the flux and the block layout of its derivative at the current quadrature point
+  void checkSizes() const;
+
   /// The flux vectors, all three components of q_0, then of q_1, and so on
   const MaterialProperty<RealEigenVector> & _flux;
 

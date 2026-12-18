@@ -31,6 +31,7 @@ public:
   ArrayMaterialPropertySource(const InputParameters & parameters);
 
 protected:
+  virtual void initialSetup() override;
   virtual void computeQpResidual(RealEigenVector & residual) override;
   virtual RealEigenVector computeQpJacobian() override;
   virtual RealEigenMatrix computeQpOffDiagJacobian(const MooseVariableFEBase & jvar) override;
@@ -46,6 +47,9 @@ protected:
     const MaterialProperty<RealEigenMatrix> * matrix = nullptr;
   };
   Derivative getDerivative(const MaterialPropertyName & name);
+
+  /// Error if \p v does not have one value per component
+  void checkSize(const RealEigenVector & v, const std::string & what) const;
 
   /// The full matrix of \p d at the current quadrature point, which must have \p cols columns
   RealEigenMatrix dense(const Derivative & d, unsigned int cols) const;
