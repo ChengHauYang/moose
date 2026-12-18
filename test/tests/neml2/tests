@@ -1375,11 +1375,20 @@
       valgrind = none
     []
     [wrong_derivative_size]
-      detail = 'or when a kernel is given a derivative with respect to an array variable of the wrong size.'
+      detail = 'when a kernel is given a derivative with respect to an array variable of the wrong size,'
       type = RunException
       input = 'sub_batch_coupled.i'
       cli_args = "Materials/short/type=GenericConstantArray Materials/short/prop_name=short Materials/short/prop_value='1 2' Kernels/v_c/source_array_derivative=short"
       expect_err = 'The size \(2\) of material property .short. declared by material'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_coupled_derivative_size]
+      detail = 'or when an array kernel is given a derivative with respect to a standard variable of the wrong size.'
+      type = RunException
+      input = 'sub_batch_coupled.i'
+      cli_args = "Materials/short/type=GenericConstantArray Materials/short/prop_name=short Materials/short/prop_value='1 2' Kernels/u_p/source_coupled_derivatives=short"
+      expect_err = "The derivative of the source with respect to 'v' has 2 values; it needs one per component \(3\)."
       capabilities = 'libtorch & neml2'
       valgrind = none
     []
