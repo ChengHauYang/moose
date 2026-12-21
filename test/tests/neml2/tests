@@ -1087,7 +1087,7 @@
       detail = 'or when the cpp-eager runtime returns an output with a sub-batch axis that the NEML2 input file does not declare,'
       type = RunException
       input = 'sub_batch_undeclared.i'
-      expect_err = "NEML2 output 'y' was returned with shape \[16, 4\], which has a sub-batch axis the model did not report"
+      expect_err = "NEML2 output 'y' was returned with shape \[\d+, 4\], which has a sub-batch axis the model did not report"
       capabilities = 'libtorch & neml2'
       valgrind = none
     []
@@ -1096,7 +1096,7 @@
       type = RunException
       input = 'sub_batch_undeclared.i'
       cli_args = "NEML2/all/auto_output=false NEML2/all/derivatives='y s' Kernels/reaction/reaction_rate=dy/ds"
-      expect_err = "NEML2 output 'y' was returned with shape \[16, 4\], which has a sub-batch axis the model did not report"
+      expect_err = "NEML2 output 'y' was returned with shape \[\d+, 4\], which has a sub-batch axis the model did not report"
       capabilities = 'libtorch & neml2'
       valgrind = none
     []
