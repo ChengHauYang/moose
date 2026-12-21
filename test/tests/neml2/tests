@@ -1028,9 +1028,10 @@
     [aoti_compile]
       detail = 'after compiling the same model, with that derivative, to an AOTI artifact,'
       type = RunCommand
-      command = 'env -u CXX neml2-compile --model model models/sub_batch_decay.i --device cpu --output-dir aoti_artifacts_sub_batch -d y:s'
+      command = 'python3 aoti_compile.py --model model models/sub_batch_decay.i --device cpu --output-dir aoti_artifacts_sub_batch -d y:s'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      min_slots = 2
     []
     [aoti]
       detail = 'through the cpp-aoti runtime with the same result,'
@@ -1219,9 +1220,10 @@
     [aoti_compile]
       detail = 'an AOTI artifact compiled with those derivatives'
       type = RunCommand
-      command = 'env -u CXX neml2-compile --model model models/sub_batch_blocks.i --load models/sub_batch_blocks.py --device cpu --output-dir aoti_artifacts_sub_batch_blocks -d p:u -d p:w -d m:u -d m:w'
+      command = 'python3 aoti_compile.py --model model models/sub_batch_blocks.i --load models/sub_batch_blocks.py --device cpu --output-dir aoti_artifacts_sub_batch_blocks -d p:u -d p:w -d m:u -d m:w'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      min_slots = 2
     []
     [aoti]
       detail = 'and the cpp-aoti runtime,'
@@ -1323,9 +1325,10 @@
     [aoti_compile]
       detail = 'an AOTI artifact compiled with those derivatives'
       type = RunCommand
-      command = 'env -u CXX neml2-compile --model model models/sub_batch_coupled.i --device cpu --output-dir aoti_artifacts_sub_batch_coupled -d p:u -d p:v -d a:u -d a:v -d c:u -d c:v'
+      command = 'python3 aoti_compile.py --model model models/sub_batch_coupled.i --device cpu --output-dir aoti_artifacts_sub_batch_coupled -d p:u -d p:v -d a:u -d a:v -d c:u -d c:v'
       capabilities = 'libtorch & neml2'
       valgrind = none
+      min_slots = 2
     []
     [aoti]
       detail = 'evaluated through the cpp-aoti runtime,'
