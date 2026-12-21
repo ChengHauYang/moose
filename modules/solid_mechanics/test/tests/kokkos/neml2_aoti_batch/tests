@@ -4,9 +4,10 @@
   capabilities = 'libtorch & neml2'
   compute_devices = cpu
   # AOTI artifacts contain platform-specific binaries and are compiled on the test machine.
+  # The framework's aoti_compile.py runs neml2-compile with a host compiler TorchInductor accepts.
   [compile_perfect]
     type = RunCommand
-    command = 'neml2-compile ../../neml2/plasticity/perfect_neml2.i --model model --device cpu --output-dir aoti_perfect -d neml2_stress:neml2_strain'
+    command = 'python3 ../../../../../../test/tests/neml2/aoti_compile.py ../../neml2/plasticity/perfect_neml2.i --model model --device cpu --output-dir aoti_perfect -d neml2_stress:neml2_strain'
     requirement = 'The system shall compile an implicit perfect-plasticity model and its input Jacobian for the CPU AOTI runtime.'
     max_time = 600
   []
@@ -41,7 +42,7 @@
   []
   [compile_rank_two]
     type = RunCommand
-    command = 'neml2-compile ../../neml2/crystal_plasticity/exact_kinematics_neml2.i --model model --device cpu --output-dir aoti_rank_two -d neml2_stress:deformation_gradient'
+    command = 'python3 ../../../../../../test/tests/neml2/aoti_compile.py ../../neml2/crystal_plasticity/exact_kinematics_neml2.i --model model --device cpu --output-dir aoti_rank_two -d neml2_stress:deformation_gradient'
     requirement = 'The system shall compile an implicit crystal-plasticity model with full rank-two deformation gradients and their input Jacobians for the CPU AOTI runtime.'
     max_time = 600
   []

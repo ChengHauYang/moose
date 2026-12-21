@@ -313,6 +313,9 @@
     type = Exodiff
     input = 'large_neml_host.i'
     exodiff = 'large_neml_out.e'
+    # The constrained stresses mCS_yy and mCS_zz vanish to round-off (about 1e-9) against
+    # mCS_xx of about 3e5
+    abs_zero = 1e-8
     requirement = 'The system shall solve a large-kinematics homogenization problem with a St. Venant-Kirchhoff model as the reference for the NEML2 Kokkos version.'
     capabilities = 'method!=dbg'
   []
