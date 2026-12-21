@@ -310,10 +310,12 @@ TorchFEInterpolation::updateDofMap()
   auto device = _app.getLibtorchDevice();
   auto nelem = _assembly.numElem();
 
-  for (auto & [var_name, moose_dof_map] : _moose_dof_map)
+  // Loop over the requested variables rather than the gathered maps: a process without local
+  // elements gathers nothing, and still needs empty tensors for the batched kernels downstream
+  for (const auto & [var_name, var] : _moose_vars)
   {
-    auto var = _moose_vars.at(var_name);
-    auto ndofe = _ndofe.at(var->feType());
+    auto & moose_dof_map = _moose_dof_map[var_name];
+    auto ndofe = nelem ? _ndofe.at(var->feType()) : 0;
 
     // sanity check on sizes
     if (moose_dof_map.size() != std::size_t(nelem * ndofe))
@@ -324,7 +326,8 @@ TorchFEInterpolation::updateDofMap()
     _torch_dof_map[var_name] =
         at::from_blob(moose_dof_map.data(), {nelem, ndofe}, torch::kInt64).to(device);
 
-    _local_ndof = std::max(_local_ndof, _torch_dof_map[var_name].max().item<int64_t>() + 1);
+    if (nelem)
+      _local_ndof = std::max(_local_ndof, _torch_dof_map[var_name].max().item<int64_t>() + 1);
   }
 }
 
@@ -335,9 +338,10 @@ TorchFEInterpolation::updatePhi()
   auto nelem = _assembly.numElem();
   auto nqp = _assembly.numQP();
 
-  for (auto & [fetype, moose_phi] : _moose_phi)
+  for (const auto & [fetype, _] : _phis)
   {
-    auto ndofe = _ndofe.at(fetype);
+    auto & moose_phi = _moose_phi[fetype];
+    auto ndofe = nelem ? _ndofe.at(fetype) : 0;
 
     // sanity check on sizes
     if (moose_phi.size() != std::size_t(nelem * ndofe * nqp))
@@ -357,9 +361,10 @@ TorchFEInterpolation::updateGradPhi()
   auto nelem = _assembly.numElem();
   auto nqp = _assembly.numQP();
 
-  for (auto & [fetype, moose_grad_phi] : _moose_grad_phi)
+  for (const auto & [fetype, _] : _grad_phis)
   {
-    auto ndofe = _ndofe.at(fetype);
+    auto & moose_grad_phi = _moose_grad_phi[fetype];
+    auto ndofe = nelem ? _ndofe.at(fetype) : 0;
 
     // sanity check on sizes
     if (moose_grad_phi.size() != std::size_t(nelem * ndofe * nqp * 3))
