@@ -52,6 +52,7 @@ public:
   void threadJoin(const UserObject &) override;
 
   at::Tensor gatheredData() const override;
+  bool batched() const override { return _batched; }
 
 protected:
   using ElemSide = std::tuple<dof_id_type, unsigned int>;

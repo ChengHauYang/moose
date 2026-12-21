@@ -146,7 +146,11 @@ protected:
   /// Save the current trial state until the timestep is known to be accepted
   void advanceState();
 
-  /// Commit the state saved by advanceState()
+  /// Save the trial state of a rank without a local batch: unbatched state follows the unbatched
+  /// inputs, and batched state stays empty
+  void advanceEmptyState();
+
+  /// Commit the state saved by advanceState() or advanceEmptyState()
   void commitState();
 
   /// Remap committed state after the batch index generator rebuilds its map

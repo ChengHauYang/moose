@@ -644,10 +644,6 @@ NEML2ModelExecutor::meshChanged()
 void
 NEML2ModelExecutor::execute()
 {
-  // Ranks with no local batch have no inputs, outputs, or state to advance.
-  if (_batch_index_generator.isEmpty())
-    return;
-
   // A larger timestep number proves that the previous trial was accepted. A cutback retries the
   // same timestep number, so it replaces the pending trial without modifying committed old state.
   if (_manage_state_advance && !_pending_state_vars.empty() && _t_step > _pending_state_t_step)
@@ -656,11 +652,22 @@ NEML2ModelExecutor::execute()
   if (_state_remap_pending && !_batch_index_generator.isOutdated())
     remapState();
 
+  // Ranks with no local batch have no inputs or outputs to evaluate. They still advance their old
+  // state with the other ranks, so that elements joining them after a mesh change start from the
+  // same history as elements joining a rank that already has a batch.
+  if (_batch_index_generator.isEmpty())
+  {
+    if (_manage_state_advance && _current_execute_flag == EXEC_TIMESTEP_END &&
+        !_state_remap_pending && _fe_problem.solverSystemConverged(/*sys_num=*/0))
+      advanceEmptyState();
+    return;
+  }
+
   // Nothing to recompute at timestep end: values and derivatives are retained from solve(). Stage
   // the converged trial here; it is committed only when MOOSE advances to the next timestep.
   if (_current_execute_flag == EXEC_TIMESTEP_END)
   {
-    if (_manage_state_advance && !_state_remap_pending && !_batch_index_generator.isEmpty() &&
+    if (_manage_state_advance && !_state_remap_pending &&
         _fe_problem.solverSystemConverged(/*sys_num=*/0))
       advanceState();
     return;
@@ -873,6 +880,39 @@ NEML2ModelExecutor::advanceState()
       _pending_state_vars[name] = _in.at(curr_name).clone();
     else
       mooseError("Failed to find cached value for old variable: ", name);
+  }
+
+  _pending_state_batch_indices = _batch_index_generator.getStateBatchIndexMap();
+  _pending_state_t_step = _t_step;
+}
+
+void
+NEML2ModelExecutor::advanceEmptyState()
+{
+  if (_t_step == 0)
+    return;
+
+  // Without a batch, the only current values are those of the unbatched inputs (time and scalar
+  // variables), which do not depend on the local elements.
+  std::map<std::string, at::Tensor> unbatched_inputs;
+  for (const auto & uo : _gatherers)
+    if (!uo->batched())
+      unbatched_inputs[uo->NEML2Name()] = uo->gatheredData().to(device());
+
+  _pending_state_vars.clear();
+  for (const auto & [name, val] : _state_vars)
+  {
+    const auto [base_name, lag] = parseLag(name);
+    mooseAssert(lag > 0, "Invalid lag for a stateful variable");
+    const auto curr_name = lagName(base_name, lag - 1);
+    if (const auto it = unbatched_inputs.find(curr_name); it != unbatched_inputs.end())
+      _pending_state_vars[name] = it->second;
+    else if (const auto it = _state_vars.find(curr_name); it != _state_vars.end())
+      _pending_state_vars[name] = it->second;
+    // A batched state has no local entries. remapState() zero-fills the entries of elements that
+    // join this rank later.
+    else
+      _pending_state_vars[name] = val;
   }
 
   _pending_state_batch_indices = _batch_index_generator.getStateBatchIndexMap();

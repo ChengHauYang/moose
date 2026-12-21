@@ -1300,12 +1300,28 @@
       restep = false
     []
     [managed]
-      detail = 'advanced by the NEML2 model executor.'
+      detail = 'advanced by the NEML2 model executor, or'
       type = CSVDiff
       input = 'sub_batch_moving.i'
       cli_args = 'NEML2/all/manage_state_advance=true'
       prereq = 'sub_batch_moving/property'
       csvdiff = 'sub_batch_moving_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      # a repeated first step does not restore the mesh
+      restep = false
+    []
+    [managed_empty_rank]
+      detail = 'advanced by the NEML2 model executor on a process that owns none of the block until the elements join.'
+      type = CSVDiff
+      input = 'sub_batch_moving.i'
+      # The left column, which joins the block, is the whole partition of one process
+      cli_args = 'NEML2/all/manage_state_advance=true Mesh/Partitioner/type=GridPartitioner '
+                 'Mesh/Partitioner/nx=2 Mesh/Partitioner/ny=1'
+      prereq = 'sub_batch_moving/managed'
+      csvdiff = 'sub_batch_moving_out.csv'
+      min_parallel = 2
+      max_parallel = 2
       capabilities = 'libtorch & neml2'
       valgrind = none
       # a repeated first step does not restore the mesh
