@@ -363,7 +363,9 @@ moose_mac_print_env()
 
 moose_mac_torch_dir()
 {
-    python - <<'PY'
+    # Ignore PYTHONPATH so the repo-local NEML2 site's torch link is never
+    # returned; rebuilding NEML2 would otherwise relink it onto itself.
+    PYTHONPATH="" python - <<'PY'
 import importlib.util
 spec = importlib.util.find_spec("torch")
 if spec and spec.submodule_search_locations:
