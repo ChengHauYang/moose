@@ -52,6 +52,10 @@ shapeToMooseType(const std::vector<int64_t> & s)
   return "";
 }
 
+// The MOOSE type of a sub-batched NEML2 variable: one RealEigenVector per quadrature point holding
+// its prod(sub_batch_shape) * prod(base_shape) values, row-major.
+const std::string sub_batch_moose_type = "RealEigenVector";
+
 // Build a name -> base-shape lookup for the model's inputs / outputs.
 std::map<std::string, std::vector<int64_t>>
 shapeMap(const std::vector<std::string> & names, const std::vector<std::vector<int64_t>> & shapes)
@@ -348,6 +352,16 @@ NEML2Action::act()
     const bool use_kokkos_inputs = getParam<MooseEnum>("input_backend") == "kokkos";
     if (use_kokkos_inputs)
     {
+      std::vector<std::string> sub_batched;
+      for (const auto & input : _inputs)
+        if (input.sub_batched)
+          sub_batched.push_back(lagName(input.name, input.history_order));
+      if (!sub_batched.empty())
+        paramError("input_backend",
+                   "Sub-batched NEML2 variables are not supported with Kokkos, and ",
+                   MooseUtils::join(sub_batched, ", "),
+                   sub_batched.size() == 1 ? " is" : " are",
+                   " sub-batched.");
 #ifndef MOOSE_KOKKOS_ENABLED
       paramError("input_backend",
                  "The Kokkos input backend is unavailable because MOOSE was built "
@@ -394,7 +408,11 @@ NEML2Action::act()
                            const std::string & suffix,
                            const std::string & type_prefix = "")
     {
-      auto obj_name = obscureObjectName(moose_name, "moose_to_neml2", suffix, name());
+      // Several outputs may start from the same MOOSE quantity
+      const auto source_name = suffix == "state_initializer"
+                                   ? moose_name + "_" + parseLag(neml2_name).first
+                                   : moose_name;
+      auto obj_name = obscureObjectName(source_name, "moose_to_neml2", suffix, name());
       // Some inputs keep the host gatherer even under the Kokkos input backend, because they are
       // not per-QP Kokkos block material data that the Kokkos gatherer can read:
       //   - TIME and SCALAR inputs are device-neutral scalars (MOOSEQuantityToNEML2 emits an
@@ -525,7 +543,11 @@ NEML2Action::act()
     for (const auto & [output_name, initial_value] : _initialize_output_values)
     {
       const auto output_shapes = shapeMap(_model->output_names(), _model->output_base_shapes());
-      const auto moose_tensor_type = shapeToMooseType(libmesh_map_find(output_shapes, output_name));
+      const auto output_sub = shapeMap(_model->output_names(), _model->output_sub_batch_shapes());
+      const auto moose_tensor_type =
+          libmesh_map_find(output_sub, output_name).empty()
+              ? shapeToMooseType(libmesh_map_find(output_shapes, output_name))
+              : sub_batch_moose_type;
       mooseAssert(!moose_tensor_type.empty(), "Initialized output has an unsupported tensor type");
       const auto gatherer = addGatherer(initial_value,
                                         lagName(output_name, 1),
@@ -743,6 +765,23 @@ NEML2Action::act()
             true);
     };
 
+    if (use_kokkos)
+    {
+      std::vector<std::string> sub_batched;
+      for (const auto & output : _outputs)
+        if (output.sub_batched)
+          sub_batched.push_back(output.name);
+      for (const auto & deriv : _derivs)
+        if (deriv.sub_batched)
+          sub_batched.push_back(deriv.name);
+      if (!sub_batched.empty())
+        paramError("output_backend",
+                   "Sub-batched NEML2 variables are not supported with Kokkos, and ",
+                   MooseUtils::join(sub_batched, ", "),
+                   sub_batched.size() == 1 ? " is" : " are",
+                   " sub-batched.");
+    }
+
     // NEML2ToMOOSE output retrievers
     for (const auto & output : _outputs)
     {
@@ -821,6 +860,7 @@ NEML2Action::setupInputMappings(const NEML2ModelHandle & model)
   const auto & kernels = getParam<std::vector<std::string>>("input_kernels");
   const auto & explicit_inputs = getParam<std::vector<std::string>>("inputs");
   const auto in_shapes = shapeMap(model.input_names(), model.input_base_shapes());
+  const auto in_sub = shapeMap(model.input_names(), model.input_sub_batch_shapes());
 
   // Default mapping
   for (const auto & vname : model.input_names())
@@ -856,13 +896,19 @@ NEML2Action::setupInputMappings(const NEML2ModelHandle & model)
     }
 
     const auto & base_shape = in_shapes.at(vname);
-    const auto mtype = shapeToMooseType(base_shape);
+    // A sub-batched input is a RealEigenVector whatever its base shape, read from an array variable
+    // of that name if there is one and from a material property otherwise.
+    const bool sub_batched = !libmesh_map_find(in_sub, vname).empty();
+    const auto mtype = sub_batched ? sub_batch_moose_type : shapeToMooseType(base_shape);
     if (mtype.empty())
       mooseError(
           "NEML2 input variable ", vname, " has a base shape not yet mapped to a MOOSE type.");
 
-    _inputs.push_back(
-        {base, inferMOOSEIOType(base, base_shape.empty()), mtype, static_cast<std::size_t>(order)});
+    const auto io_type = sub_batched
+                             ? (_problem->hasVariable(base) ? NEML2Utils::MOOSEIOType::VARIABLE
+                                                            : NEML2Utils::MOOSEIOType::MATERIAL)
+                             : inferMOOSEIOType(base, base_shape.empty());
+    _inputs.push_back({base, io_type, mtype, static_cast<std::size_t>(order), sub_batched});
   }
 
   // User-specified mapping (overrides default mapping)
@@ -906,6 +952,32 @@ NEML2Action::setupInputMappings(const NEML2ModelHandle & model)
         break;
       }
   }
+
+  // A sub-batched input read from a variable needs an array variable with one component per value
+  for (const auto & input : _inputs)
+  {
+    if (!input.sub_batched || input.moose_type != NEML2Utils::MOOSEIOType::VARIABLE)
+      continue;
+    const auto i = model.inputIndex(lagName(input.name, input.history_order));
+    const auto size = model.inputEntrySize(i);
+    const auto & var = _problem->getVariable(0, input.name);
+    if (!var.isArray() || var.count() != size)
+      mooseError("The NEML2 input '",
+                 lagName(input.name, input.history_order),
+                 "' is sub-batched with ",
+                 size,
+                 " values per quadrature point (sub-batch shape ",
+                 Moose::stringify(model.input_sub_batch_shapes()[i]),
+                 ", base shape ",
+                 Moose::stringify(model.input_base_shapes()[i]),
+                 "), so the variable '",
+                 input.name,
+                 "' that supplies it must be an array variable with 'components = ",
+                 size,
+                 "'; it has ",
+                 var.count(),
+                 ".");
+  }
 }
 
 void
@@ -920,17 +992,28 @@ NEML2Action::setupOutputMappings(const NEML2ModelHandle & model)
     if (!contains(model.output_names(), oname))
       paramError("output_variables", "Variable '", oname, "' is not a model output.");
 
+  const auto out_sub = shapeMap(model.output_names(), model.output_sub_batch_shapes());
+
   for (const auto & oname : model.output_names())
   {
     if (!selected_outputs.empty() && !contains(selected_outputs, oname))
       continue;
 
-    const auto mtype = shapeToMooseType(out_shapes.at(oname));
+    const bool sub_batched = !libmesh_map_find(out_sub, oname).empty();
+    const auto mtype = sub_batched ? sub_batch_moose_type : shapeToMooseType(out_shapes.at(oname));
     if (mtype.empty())
       mooseError(
           "NEML2 output variable ", oname, " has a base shape not yet mapped to a MOOSE type.");
-    _outputs.push_back({oname, NEML2Utils::MOOSEIOType::MATERIAL, mtype, /*history_order=*/0});
+    _outputs.push_back(
+        {oname, NEML2Utils::MOOSEIOType::MATERIAL, mtype, /*history_order=*/0, sub_batched});
   }
+}
+
+MaterialPropertyName
+NEML2Action::derivativeName(const std::vector<std::string> & entry) const
+{
+  return entry.size() == 3 ? MaterialPropertyName(entry[2])
+                           : derivativePropertyNameFirst(entry[0], entry[1]);
 }
 
 void
@@ -953,6 +1036,28 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
       paramError("derivatives", "The NEML2 output variable ", y, " does not exist.");
     if (!contains(model.input_names(), x))
       paramError("derivatives", "The NEML2 input variable ", x, " does not exist.");
+    // An optional third element aliases the derivative to a custom material property name.
+    const auto deriv_name = derivativeName(derivs[i]);
+
+    // A derivative involving a sub-batched variable has a variable-size type that follows from its
+    // block form, which NEML2 reports (see NEML2DerivativeLayout).
+    if (neml2DerivativeIsSubBatched(model, y, x))
+    {
+      const auto layout = neml2DerivativeLayout(model, y, x);
+      if (!layout.form)
+        paramError("derivatives",
+                   "The NEML2 model does not provide the derivative of ",
+                   y,
+                   " with respect to ",
+                   x,
+                   ". For a compiled model, include it when compiling (neml2-compile -d ",
+                   y,
+                   ":",
+                   x,
+                   ").");
+      _derivs.push_back({deriv_name, y, x, layout.mooseType(), /*sub_batched=*/true});
+      continue;
+    }
 
     // The derivative block's base shape is the concatenation of the output and input base shapes.
     std::vector<int64_t> dshape = out_shapes.at(y);
@@ -965,11 +1070,6 @@ NEML2Action::setupDerivativeMappings(const NEML2ModelHandle & model)
                  " with respect to ",
                  x,
                  " has a base shape not yet mapped to a MOOSE type.");
-
-    // An optional third element aliases the derivative to a custom material property name.
-    const MaterialPropertyName deriv_name = derivs[i].size() == 3
-                                                ? MaterialPropertyName(derivs[i][2])
-                                                : derivativePropertyNameFirst(y, x);
     _derivs.push_back({deriv_name, y, x, mtype});
   }
 }
@@ -1039,6 +1139,7 @@ NEML2Action::setupParameterDerivativeMappings(const NEML2ModelHandle & model)
 {
   const auto derivs = getParam<std::vector<std::vector<std::string>>>("parameter_derivatives");
   const auto out_shapes = shapeMap(model.output_names(), model.output_base_shapes());
+  const auto out_sub = shapeMap(model.output_names(), model.output_sub_batch_shapes());
   const auto & pshapes = model.parameter_base_shapes();
 
   for (auto i : index_range(derivs))
@@ -1052,6 +1153,12 @@ NEML2Action::setupParameterDerivativeMappings(const NEML2ModelHandle & model)
     const auto & x_user = derivs[i][1];
     if (!contains(model.output_names(), y))
       paramError("parameter_derivatives", "The NEML2 output variable ", y, " does not exist.");
+    if (!libmesh_map_find(out_sub, y).empty())
+      paramError("parameter_derivatives",
+                 "The NEML2 output variable ",
+                 y,
+                 " is sub-batched; parameter derivatives of sub-batched outputs are not "
+                 "supported.");
     const auto x = resolveParameterName(x_user, pshapes);
 
     // The derivative block's base shape is the concatenation of the output and parameter base
@@ -1069,9 +1176,7 @@ NEML2Action::setupParameterDerivativeMappings(const NEML2ModelHandle & model)
 
     // By default the material-property name uses the user-written parameter name (the qualified
     // name drives the NEML2-side parameter derivative); an optional third element aliases it.
-    const MaterialPropertyName deriv_name = derivs[i].size() == 3
-                                                ? MaterialPropertyName(derivs[i][2])
-                                                : derivativePropertyNameFirst(y, x_user);
+    const auto deriv_name = derivativeName(derivs[i]);
     _param_derivs.push_back({deriv_name, y, x, mtype});
   }
 }

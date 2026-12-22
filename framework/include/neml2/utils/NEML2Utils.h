@@ -27,6 +27,7 @@
 #include "SymmetricRankTwoTensor.h"
 #include "SymmetricRankFourTensor.h"
 #include "MaterialProperty.h"
+#include "MooseUtils.h"
 
 #endif
 
@@ -50,6 +51,19 @@ enum class MOOSEIOType
 };
 
 std::string stringify(MOOSEIOType type);
+
+/// The name of MOOSE type \p T as the NEML2 action and the retriever class names spell it
+template <typename T>
+std::string
+mooseTypeName()
+{
+  if constexpr (std::is_same_v<T, RealEigenVector>)
+    return "RealEigenVector";
+  else if constexpr (std::is_same_v<T, RealEigenMatrix>)
+    return "RealEigenMatrix";
+  else
+    return MooseUtils::prettyCppType<T>();
+}
 
 /// Parse NEML2 v3 lag notation: "var~N" is the N-th old value of a variable (var~1 == old var,
 /// var~2 == older, ...). Returns {base_name, lag}; lag == 0 when there is no "~N" suffix. Defined

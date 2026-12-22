@@ -18,7 +18,14 @@ The following flavors exist:
 | `NEML2ToMOOSERealMaterialProperty`                    | `Real`                      |
 | `NEML2ToMOOSESymmetricRankTwoTensorMaterialProperty`  | `SymmetricRankTwoTensor`    |
 | `NEML2ToMOOSESymmetricRankFourTensorMaterialProperty` | `SymmetricRankFourTensor`   |
-| `NEML2ToMOOSEStdVectorMaterialProperty`               | `std::vector<Real>`         |
+| `NEML2ToMOOSERealVectorValueMaterialProperty`         | `RealVectorValue`           |
+| `NEML2ToMOOSERankTwoTensorMaterialProperty`           | `RankTwoTensor`             |
+| `NEML2ToMOOSERankFourTensorMaterialProperty`          | `RankFourTensor`            |
+| `NEML2ToMOOSERealEigenVectorMaterialProperty`         | `RealEigenVector`           |
+| `NEML2ToMOOSERealEigenMatrixMaterialProperty`         | `RealEigenMatrix`           |
+| `NEML2ToMOOSEBlockDiagonalMatrixMaterialProperty`     | `BlockDiagonalMatrix`       |
+
+The last three hold [sub-batched variables and their derivatives](syntax/NEML2/index.md#sub_batch).
 
 In element interiors, the object reads the NEML2 batch span of the current element. On a side, it
 reads the span of the current `(element, side)` pair. If that location was not evaluated, or if the

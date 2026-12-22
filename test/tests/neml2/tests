@@ -1005,4 +1005,411 @@
       valgrind = none
     []
   []
+  [sub_batch]
+    requirement = 'The framework shall drive a NEML2 model whose variables carry a sub-batch axis (several values at every quadrature point), carrying a sub-batched state as a stateful RealEigenVector material property'
+    [eager]
+      detail = 'through the cpp-eager runtime, initialized from a MOOSE material, reproducing the closed-form backward-Euler result,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [derivative]
+      detail = 'including the derivative of a plain output with respect to a plain input through the implicit update of the sub-batched state,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = "NEML2/all/derivatives='y s' Postprocessors/dy_ds/type=ElementAverageMaterialProperty "
+                 "Postprocessors/dy_ds/mat_prop=dy/ds Outputs/file_base=sub_batch_derivative_out"
+      csvdiff = 'sub_batch_derivative_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_compile]
+      detail = 'after compiling the same model, with that derivative, to an AOTI artifact,'
+      type = RunCommand
+      command = 'python3 aoti_compile.py --model model models/sub_batch_decay.i --device cpu --output-dir aoti_artifacts_sub_batch -d y:s'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      min_slots = 2
+    []
+    [aoti]
+      detail = 'through the cpp-aoti runtime with the same result,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model'
+      csvdiff = 'sub_batch_out.csv'
+      prereq = 'sub_batch/aoti_compile sub_batch/eager'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_device_batch]
+      detail = 'also when the batch is split into chunks smaller than the number of quadrature points,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model NEML2/all/device_batch=3'
+      csvdiff = 'sub_batch_out.csv'
+      prereq = 'sub_batch/aoti_compile sub_batch/aoti'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_derivative]
+      detail = 'and the same derivative,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = "NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model NEML2/all/derivatives='y s' "
+                 "Postprocessors/dy_ds/type=ElementAverageMaterialProperty "
+                 "Postprocessors/dy_ds/mat_prop=dy/ds Outputs/file_base=sub_batch_derivative_out"
+      csvdiff = 'sub_batch_derivative_out.csv'
+      prereq = 'sub_batch/aoti_compile sub_batch/derivative'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_length]
+      detail = 'and stop with an error when the material supplying the sub-batched history has the wrong length,'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = "Materials/x0/prop_value='1 2 3' AuxKernels/active=''"
+      expect_err = "NEML2 input 'x~1' is sub-batched with \(sub_batch, base\) shape \[4\], so it needs 4 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_length_managed]
+      detail = 'also when the model executor advances that history,'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = "Materials/x0/prop_value='1 2 3' AuxKernels/active='' NEML2/all/manage_state_advance=true"
+      expect_err = "NEML2 input 'x~1' is sub-batched with \(sub_batch, base\) shape \[4\], so it needs 4 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [undeclared]
+      detail = 'or when the cpp-eager runtime returns an output with a sub-batch axis that the NEML2 input file does not declare,'
+      type = RunException
+      input = 'sub_batch_undeclared.i'
+      expect_err = "NEML2 output 'y' was returned with shape \[\d+, 4\], which has a sub-batch axis the model did not report"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [undeclared_derivative]
+      detail = 'including when only a derivative of that output is retrieved.'
+      type = RunException
+      input = 'sub_batch_undeclared.i'
+      cli_args = "NEML2/all/auto_output=false NEML2/all/derivatives='y s' Kernels/reaction/reaction_rate=dy/ds"
+      expect_err = "NEML2 output 'y' was returned with shape \[\d+, 4\], which has a sub-batch axis the model did not report"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
+  [sub_batch_execution]
+    requirement = 'The framework shall reproduce the result of a NEML2 model with a sub-batched state'
+    [managed]
+      detail = 'when the model executor advances the state,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/all/manage_state_advance=true'
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch/aoti_device_batch'
+    []
+    [threads]
+      detail = 'with several threads,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      csvdiff = 'sub_batch_out.csv'
+      min_threads = 2
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/managed'
+    []
+    [distributed]
+      detail = 'with several processes and a distributed mesh,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = '--distributed-mesh'
+      csvdiff = 'sub_batch_out.csv'
+      min_parallel = 2
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/threads'
+    []
+    [two_axes]
+      detail = 'when its sites are arranged on two sub-batch axes,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/input=models/sub_batch_two_axes.i'
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/distributed'
+    []
+    [two_states]
+      detail = 'when a second state starts from the same material,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = "NEML2/input=models/sub_batch_two_states.i NEML2/all/initialize_outputs='x z' NEML2/all/initialize_output_values='x0 x0'"
+      csvdiff = 'sub_batch_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      prereq = 'sub_batch_execution/two_axes'
+    []
+    [cut]
+      detail = 'after a failed time step is repeated with a smaller one,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'Problem/type=FailingProblem Problem/fail_steps=2 Outputs/file_base=sub_batch_cut_out'
+      csvdiff = 'sub_batch_cut_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      # already repeats a time step
+      restep = false
+    []
+    [cut_managed]
+      detail = 'also when the model executor advances the state,'
+      type = CSVDiff
+      input = 'sub_batch.i'
+      cli_args = 'Problem/type=FailingProblem Problem/fail_steps=2 NEML2/all/manage_state_advance=true Outputs/file_base=sub_batch_cut_out'
+      csvdiff = 'sub_batch_cut_out.csv'
+      prereq = 'sub_batch_execution/cut'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      # already repeats a time step
+      restep = false
+    []
+    [interface]
+      detail = 'and on an interface with a different state, material input, array variable input and derivative on each side.'
+      type = CSVDiff
+      input = 'sub_batch_interface.i'
+      csvdiff = 'sub_batch_interface_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
+  [sub_batch_kokkos]
+    requirement = 'The framework shall stop with an error that names sub-batching as the reason when a NEML2 model with sub-batched variables is used with the Kokkos'
+    [input_backend]
+      detail = 'input backend'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/all/input_backend=kokkos'
+      expect_err = 'Sub-batched NEML2 variables are not supported with Kokkos, and x~1 is sub-batched.'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [output_backend]
+      detail = 'or output backend.'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = 'NEML2/all/output_backend=kokkos'
+      expect_err = 'Sub-batched NEML2 variables are not supported with Kokkos, and x is sub-batched.'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
+  [sub_batch_blocks]
+    requirement = 'The framework shall provide a derivative that couples vectors within each site of a sub-batched NEML2 variable as a block-diagonal material property, and'
+    [eager]
+      detail = 'give a correct Jacobian with square and rectangular blocks on the cpp-eager runtime,'
+      type = PetscJacobianTester
+      input = 'sub_batch_blocks.i'
+      run_sim = true
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_compile]
+      detail = 'an AOTI artifact compiled with those derivatives'
+      type = RunCommand
+      command = 'python3 aoti_compile.py --model model models/sub_batch_blocks.i --load models/sub_batch_blocks.py --device cpu --output-dir aoti_artifacts_sub_batch_blocks -d p:u -d p:w -d m:u -d m:w'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      min_slots = 2
+    []
+    [aoti]
+      detail = 'and the cpp-aoti runtime,'
+      type = PetscJacobianTester
+      input = 'sub_batch_blocks.i'
+      cli_args = "NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch_blocks/model NEML2/load=''"
+      run_sim = true
+      prereq = 'sub_batch_blocks/aoti_compile'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [flux]
+      detail = 'reproduce the solution of separate anisotropic diffusion equations with one tensor per component of an array variable,'
+      type = CSVDiff
+      input = 'sub_batch_flux.i'
+      csvdiff = 'sub_batch_flux_out.csv'
+      abs_zero = 1e-12
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [flux_jacobian]
+      detail = 'with a correct Jacobian,'
+      type = PetscJacobianTester
+      input = 'sub_batch_flux.i'
+      cli_args = 'Outputs/active=""'
+      prereq = 'sub_batch_blocks/flux'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [not_a_matrix]
+      detail = 'and stop with an error when an object requests it as an ordinary matrix,'
+      type = RunException
+      input = 'sub_batch_blocks.i'
+      cli_args = 'Kernels/u_source/type=ArrayReaction Kernels/u_source/reaction_coefficient=dp/du'
+      expect_err = 'Property dp/du is of unsupported type for ArrayReaction'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_retriever]
+      detail = 'when it is retrieved with the wrong property type,'
+      type = RunException
+      input = 'sub_batch_blocks.i'
+      cli_args = 'Materials/extra/type=NEML2ToMOOSERealEigenMatrixMaterialProperty Materials/extra/neml2_executor=neml2_model_all Materials/extra/from_neml2=p Materials/extra/neml2_input_derivative=u Materials/extra/to_moose=extra'
+      expect_err = "must be retrieved with NEML2ToMOOSEBlockDiagonalMatrixMaterialProperty"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_size]
+      detail = 'when an array kernel is given a derivative of the wrong size,'
+      type = RunException
+      input = 'sub_batch_blocks.i'
+      cli_args = 'Kernels/u_source/type=ArrayReaction Kernels/u_source/reaction_coefficient=dm/dw'
+      expect_err = 'The size \(2\) of material property .dm/dw. declared by material'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_block_layout]
+      detail = 'or when a kernel is given blocks of the wrong shape with the right number of values.'
+      type = RunException
+      input = 'sub_batch_block_layout.i'
+      expect_err = 'Has 2 blocks of 6 x 6; it needs 4 blocks of 3 x 3.'
+    []
+  []
+  [sub_batch_moving]
+    requirement = 'The framework shall evolve a sub-batched NEML2 state on a block that elements join during the simulation, with the state of the joining elements starting at zero, when the state is'
+    [property]
+      detail = 'carried as a stateful material property, or'
+      type = CSVDiff
+      input = 'sub_batch_moving.i'
+      csvdiff = 'sub_batch_moving_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      # a repeated first step does not restore the mesh
+      restep = false
+    []
+    [managed]
+      detail = 'advanced by the NEML2 model executor, or'
+      type = CSVDiff
+      input = 'sub_batch_moving.i'
+      cli_args = 'NEML2/all/manage_state_advance=true'
+      prereq = 'sub_batch_moving/property'
+      csvdiff = 'sub_batch_moving_out.csv'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      # a repeated first step does not restore the mesh
+      restep = false
+    []
+    [managed_empty_rank]
+      detail = 'advanced by the NEML2 model executor on a process that owns none of the block until the elements join.'
+      type = CSVDiff
+      input = 'sub_batch_moving.i'
+      # The left column, which joins the block, is the whole partition of one process
+      cli_args = 'NEML2/all/manage_state_advance=true Mesh/Partitioner/type=GridPartitioner '
+                 'Mesh/Partitioner/nx=2 Mesh/Partitioner/ny=1'
+      prereq = 'sub_batch_moving/managed'
+      csvdiff = 'sub_batch_moving_out.csv'
+      min_parallel = 2
+      max_parallel = 2
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      # a repeated first step does not restore the mesh
+      restep = false
+    []
+  []
+  [sub_batch_derivatives]
+    requirement = 'The framework shall provide the derivatives of a NEML2 model with sub-batched variables, as RealEigenVector or RealEigenMatrix material properties laid out by the block form NEML2 reports, with a sub-batched input supplied by an array variable, such that the Jacobian is correct for'
+    [eager]
+      detail = 'the cpp-eager runtime,'
+      type = PetscJacobianTester
+      input = 'sub_batch_coupled.i'
+      run_sim = true
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [aoti_compile]
+      detail = 'an AOTI artifact compiled with those derivatives'
+      type = RunCommand
+      command = 'python3 aoti_compile.py --model model models/sub_batch_coupled.i --device cpu --output-dir aoti_artifacts_sub_batch_coupled -d p:u -d p:v -d a:u -d a:v -d c:u -d c:v'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+      min_slots = 2
+    []
+    [aoti]
+      detail = 'evaluated through the cpp-aoti runtime,'
+      type = PetscJacobianTester
+      input = 'sub_batch_coupled.i'
+      cli_args = 'NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch_coupled/model'
+      run_sim = true
+      prereq = 'sub_batch_derivatives/aoti_compile'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [full]
+      detail = 'with non-symmetric and non-square blocks of vectors coupled between the sites,'
+      type = PetscJacobianTester
+      input = 'sub_batch_blocks.i'
+      cli_args = "NEML2/input=models/sub_batch_full.i NEML2/all/derivatives='q u; q w; r u; r w' Kernels/u_source/source=q Kernels/u_source/source_derivative=dq/du Kernels/u_source/source_array_derivatives=dq/dw Kernels/w_source/source=r Kernels/w_source/source_derivative=dr/dw Kernels/w_source/source_array_derivatives=dr/du"
+      run_sim = true
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [boundary]
+      detail = 'with the derivatives also used on an external boundary,'
+      type = PetscJacobianTester
+      input = 'sub_batch_coupled.i'
+      cli_args = "NEML2/all/boundary=right BCs/u_right/type=ArrayMaterialPropertyBC BCs/u_right/variable=u BCs/u_right/boundary=right BCs/u_right/source=p BCs/u_right/source_derivative=dp/du BCs/u_right/v=v BCs/u_right/source_coupled_derivatives=dp/dv"
+      run_sim = true
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [missing_pair]
+      detail = 'and stop with an error when a requested derivative was not compiled into the artifact,'
+      type = RunException
+      input = 'sub_batch.i'
+      cli_args = "NEML2/eager=false NEML2/input=aoti_artifacts_sub_batch/model NEML2/all/derivatives='y x~1'"
+      expect_err = 'The NEML2 model does not provide the derivative of y with respect to x~1'
+      prereq = 'sub_batch/aoti_compile'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_count]
+      detail = 'when the array variable supplying a sub-batched input has the wrong number of components,'
+      type = RunException
+      input = 'sub_batch_coupled.i'
+      cli_args = 'Variables/u/components=2'
+      expect_err = "The NEML2 input 'u' is sub-batched with 3 values per quadrature point"
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_derivative_size]
+      detail = 'when a kernel is given a derivative with respect to an array variable of the wrong size,'
+      type = RunException
+      input = 'sub_batch_coupled.i'
+      cli_args = "Materials/short/type=GenericConstantArray Materials/short/prop_name=short Materials/short/prop_value='1 2' Kernels/v_c/source_array_derivative=short"
+      expect_err = 'The size \(2\) of material property .short. declared by material'
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+    [wrong_coupled_derivative_size]
+      detail = 'or when an array kernel is given a derivative with respect to a standard variable of the wrong size.'
+      type = RunException
+      input = 'sub_batch_coupled.i'
+      cli_args = "Materials/short/type=GenericConstantArray Materials/short/prop_name=short Materials/short/prop_value='1 2' Kernels/u_p/source_coupled_derivatives=short"
+      expect_err = "The derivative of the source with respect to 'v' has 2 values; it needs one per component \(3\)."
+      capabilities = 'libtorch & neml2'
+      valgrind = none
+    []
+  []
 []

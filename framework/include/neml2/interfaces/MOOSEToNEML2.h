@@ -38,6 +38,9 @@ public:
   /// Convert data gathered from MOOSE into an at::Tensor (shape (batch, *base_shape))
   virtual at::Tensor gatheredData() const = 0;
 
+  /// Whether the gathered data has a batch dimension
+  virtual bool batched() const { return true; }
+
   /// Insert the gathered data into the NEML2 model input map
   void insertInto(std::map<std::string, at::Tensor> &) const;
 

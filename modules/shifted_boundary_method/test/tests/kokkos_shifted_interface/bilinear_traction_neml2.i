@@ -68,18 +68,24 @@
     to = 'effective_separation'
     exponent = 2
   []
+  [damage_envelope]
+    type = BilinearDamage
+    critical_separation = 'critical_separation'
+    full_separation = 'full_separation'
+  []
+  [damage_update]
+    type = BackwardEulerViscousDamage
+  []
   [traction]
     type = BilinearTraction
     traction = 'interface_traction'
-    critical_separation = 'critical_separation'
-    full_separation = 'full_separation'
     normal_penetration = 'normal_penetration'
     penalty_stiffness = 100
   []
   [czm]
     type = ComposedModel
     # The NEML2 input parser does not join quoted strings split across lines
-    models = 'decompose tangential_separation macaulay_n decompose_old tangential_separation_old macaulay_n_old mode_mixity_old critical_separation full_separation effective_separation traction'
+    models = 'decompose tangential_separation macaulay_n decompose_old tangential_separation_old macaulay_n_old mode_mixity_old critical_separation full_separation effective_separation damage_envelope damage_update traction'
     additional_outputs = 'damage'
   []
 []

@@ -102,6 +102,13 @@ public:
   /// Only valid when hasOutputInitializer(output_name) is true.
   const at::Tensor & getOutputInitializer(const std::string & output_name) const;
 
+  /// Layout of the derivative of output \p y with respect to input \p x when it involves a
+  /// sub-batched variable (see NEML2DerivativeLayout)
+  NEML2DerivativeLayout derivativeLayout(const std::string & y, const std::string & x) const;
+
+  /// The per-batch-entry shape (*sub_batch_shape, *base_shape) of output \p y
+  std::vector<int64_t> outputEntryShape(const std::string & y) const;
+
 protected:
   /// Register a NEML2 input variable gathered by a gatherer
   virtual void addGatheredVariable(const UserObjectName &, const std::string &);
@@ -139,11 +146,41 @@ protected:
   /// Save the current trial state until the timestep is known to be accepted
   void advanceState();
 
-  /// Commit the state saved by advanceState()
+  /// Save the trial state of a rank without a local batch: unbatched state follows the unbatched
+  /// inputs, and batched state stays empty
+  void advanceEmptyState();
+
+  /// Commit the state saved by advanceState() or advanceEmptyState()
   void commitState();
 
   /// Remap committed state after the batch index generator rebuilds its map
   virtual void remapState();
+
+  /// Reshape the gathered value of sub-batched model input \p i from (batch, L) to
+  /// (batch, *sub_batch, *base); stops if L is not its entry size
+  at::Tensor reshapeSubBatchedInput(std::size_t i, const at::Tensor & val) const;
+
+  /// Reshape each gathered sub-batched input from (batch, L) to (batch, *sub_batch, *base)
+  void reshapeSubBatchedInputs();
+
+  /// The number of batch axes of the current inputs: one, or two for an (element, QP) batch
+  std::size_t batchNdim() const;
+
+  /// Stop if an output whose value or derivative is retrieved carries more axes than
+  /// (*batch, *sub_batch, *base), i.e. a sub-batch axis NEML2 did not report (cpp-eager without a
+  /// [Settings] declaration)
+  void checkOutputShapes() const;
+
+  /// Stop if a retrieved derivative involving a sub-batched variable does not have the shape its
+  /// block form implies
+  void checkDerivativeShapes() const;
+
+  /// The retrieved derivative pairs as "output:input" specs, passed to the model's jacobian()
+  std::vector<std::string> _derivative_specs;
+
+  /// The layouts of the retrieved derivatives that involve a sub-batched variable, keyed by
+  /// (output, input), for checkDerivativeShapes()
+  std::map<std::pair<std::string, std::string>, NEML2DerivativeLayout> _sub_batched_layouts;
 
   /// The NEML2BatchIndexGenerator used to generate the element-to-batch-index map
   const NEML2BatchIndexGenerator & _batch_index_generator;
@@ -157,15 +194,12 @@ protected:
   /// flag that indicates if output data has been fully computed
   bool _output_ready;
 
-  /// Whether the retained input-derivative tensor is consistent with the current batch. The input
-  /// Jacobian is recomputed only on Jacobian evaluations (see execute()), so a pure residual sweep
-  /// reuses the retained derivative -- which is only safe while the batch is unchanged. Anything that
-  /// resizes the batch (e.g. meshChanged() regenerating the element-to-batch-index map on element
-  /// activation) invalidates it; execute() then forces one derivative recompute before it is read, so
-  /// a retriever never indexes a stale, wrongly-sized derivative.
-  bool _derivative_valid;
+  /// Whether the retrieved output shapes have been checked against the reported sub-batch shapes
+  /// (done once, on the first evaluation)
+  bool _output_shapes_checked = false;
 
-  /// The input variables of the material model (name -> (batch, *base_shape) tensor)
+  /// The input variables of the material model (name -> (batch, *sub_batch_shape, *base_shape)
+  /// tensor)
   std::map<std::string, at::Tensor> _in;
 
   /// Model parameter values gathered from MOOSE (qualified name -> tensor), set on the model
