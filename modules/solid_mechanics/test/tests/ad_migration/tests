@@ -225,4 +225,201 @@
     requirement = 'The system shall propagate the Cosserat strain and curvature increments through general isotropic stiffness and bending tensors into both balance equations.'
     cli_args = "Materials/inactive='strain stress layered'"
   []
+  [lagrangian_total]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate a total Lagrangian Truesdell update through the AD solid mechanics Physics.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_updated]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the spatial test gradient and volume in updated Lagrangian balance through the AD solid mechanics Physics.'
+    cli_args = "Physics/SolidMechanics/QuasiStatic/all/formulation=UPDATED"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_small]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate small-kinematics Lagrangian stress through the AD solid mechanics Physics.'
+    cli_args = "Physics/SolidMechanics/QuasiStatic/all/strain=SMALL"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_rz]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the radial and hoop terms of axisymmetric total Lagrangian balance through the AD solid mechanics Physics.'
+    cli_args = "Mesh/coord_type=RZ"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_spherical]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the radial and hoop terms of spherical total Lagrangian balance through the AD solid mechanics Physics.'
+    cli_args = "Mesh/coord_type=RSPHERICAL Mesh/dim=1 Mesh/displacements=ux GlobalParams/displacements=ux Variables/inactive=uy ICs/inactive=shear"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_jaumann]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the Jaumann rate under nonuniform deformation through the AD solid mechanics Physics.'
+    cli_args = "Materials/stress/objective_rate=jaumann Physics/SolidMechanics/QuasiStatic/all/kinematic_approximation=quadratic"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_green_naghdi]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the polar rotation in the Green-Naghdi rate through the AD solid mechanics Physics.'
+    cli_args = "Materials/stress/objective_rate=green_naghdi"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_rashid]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the Rashid rotation and logarithmic increment through the AD solid mechanics Physics.'
+    cli_args = "Materials/stress/objective_rate=rashid Physics/SolidMechanics/QuasiStatic/all/kinematic_approximation=rashid_eigen"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_stvk]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the stabilized Green-Lagrange strain and second Piola-Kirchhoff stress through the AD solid mechanics Physics.'
+    cli_args = "Materials/stress/type=ADComputeStVenantKirchhoffStress Physics/SolidMechanics/QuasiStatic/all/volumetric_locking_correction=true"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_hypoelastic]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the push-forward of a hypoelastic stiffness through the AD solid mechanics Physics.'
+    cli_args = "Materials/stress/type=ADComputeHypoelasticStVenantKirchhoffStress"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_neo_hookean]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate the volumetric and deviatoric neo-Hookean stress through the AD solid mechanics Physics.'
+    cli_args = "Materials/stress/type=ADComputeNeoHookeanStress Materials/stress/lambda=8 Materials/stress/mu=8"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_homogenized]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall differentiate coupled stress and strain constraints on the macroscopic displacement gradient through the AD solid mechanics Physics.'
+    cli_args = "Physics/SolidMechanics/QuasiStatic/all/constraint_types='stress none none none strain none none none none' Physics/SolidMechanics/QuasiStatic/all/targets='0 0'"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_weak_plane_stress]
+    type = PetscJacobianTester
+    input = lagrangian_wps.i
+    issues = '#34582'
+    design = 'ADTotalLagrangianWeakPlaneStress.md ADComputeLagrangianWPSStrain.md'
+    requirement = 'The system shall differentiate the normal and in-plane force balance with respect to displacements and out-of-plane strain.'
+  []
+  [lagrangian_j2]
+    type = PetscJacobianTester
+    input = lagrangian_j2.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeSimoHughesJ2PlasticityStress.md'
+    requirement = 'The system shall differentiate the finite-deformation Simo-Hughes plastic corrector with strain hardening.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_custom_symmetric]
+    type = PetscJacobianTester
+    input = lagrangian_symmetric.i
+    issues = '#34582'
+    design = 'ADComputeLagrangianObjectiveCustomSymmetricStress.md'
+    requirement = 'The system shall differentiate a custom symmetric stress supplied to an objective stress update.'
+  []
+  [lagrangian_fbar_incremental]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'ADComputeLagrangianStrain.md'
+    requirement = 'The system shall linearize incremental volumetric locking correction in the total Lagrangian residual.'
+    cli_args = 'Physics/SolidMechanics/QuasiStatic/all/volumetric_locking_correction=true Physics/SolidMechanics/QuasiStatic/all/volumetric_locking_correction_mode=incremental'
+  []
+  [lagrangian_rashid_approximate]
+    type = PetscJacobianTester
+    input = lagrangian.i
+    issues = '#34582'
+    design = 'ADComputeLagrangianStrain.md'
+    requirement = 'The system shall propagate the derivative of the approximate Rashid rotation to finite strain force balance.'
+    cli_args = 'Physics/SolidMechanics/QuasiStatic/all/kinematic_approximation=rashid_approximate Materials/stress/objective_rate=rashid'
+  []
+  [lagrangian_wrapped]
+    type = PetscJacobianTester
+    input = lagrangian_custom.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall carry displacement derivatives through the wrapped engineering stress to the total Lagrangian residual.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_objective]
+    type = PetscJacobianTester
+    input = lagrangian_custom.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall carry displacement derivatives through an objective custom small stress to the total Lagrangian residual.'
+    cli_args = "Materials/stress/type=ADComputeLagrangianObjectiveCustomStress Materials/stress/custom_small_stress=stress"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_cauchy]
+    type = PetscJacobianTester
+    input = lagrangian_custom.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall carry displacement derivatives through a custom Cauchy stress to the total Lagrangian residual.'
+    cli_args = "Materials/stress/type=ADComputeLagrangianCauchyCustomStress Materials/stress/custom_cauchy_stress=stress"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [lagrangian_pk2]
+    type = PetscJacobianTester
+    input = lagrangian_custom.i
+    issues = '#34582'
+    design = 'source/materials/lagrangian/ADComputeLagrangianStrain.md source/kernels/lagrangian/ADTotalLagrangianStressDivergence.md'
+    requirement = 'The system shall carry displacement derivatives through a custom second Piola-Kirchhoff stress to the total Lagrangian residual.'
+    cli_args = "Materials/stress/type=ADComputeLagrangianStressCustomPK2 Materials/stress/custom_pk2_stress=stress"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
 []

@@ -18,11 +18,12 @@
 /// constant deformation gradient over the domain and casts it into
 /// a RankTwo material property
 ///
-class ComputeHomogenizedLagrangianStrain : public HomogenizationInterface<Material>
+template <bool is_ad>
+class ComputeHomogenizedLagrangianStrainTempl : public HomogenizationInterface<Material>
 {
 public:
   static InputParameters validParams();
-  ComputeHomogenizedLagrangianStrain(const InputParameters & parameters);
+  ComputeHomogenizedLagrangianStrainTempl(const InputParameters & parameters);
 
 protected:
   virtual void computeQpProperties() override;
@@ -32,8 +33,11 @@ protected:
   const std::string _base_name;
 
   /// ScalarVariable with the field
-  const VariableValue & _macro_gradient;
+  const GenericVariableValue<is_ad> & _macro_gradient;
 
   /// Unwrapped into a tensor
-  MaterialProperty<RankTwoTensor> & _homogenization_contribution;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _homogenization_contribution;
 };
+
+using ComputeHomogenizedLagrangianStrain = ComputeHomogenizedLagrangianStrainTempl<false>;
+using ADComputeHomogenizedLagrangianStrain = ComputeHomogenizedLagrangianStrainTempl<true>;

@@ -10,9 +10,11 @@
 #include "ComputeHomogenizedLagrangianStrain.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeHomogenizedLagrangianStrain);
+registerMooseObject("SolidMechanicsApp", ADComputeHomogenizedLagrangianStrain);
 
+template <bool is_ad>
 InputParameters
-ComputeHomogenizedLagrangianStrain::validParams()
+ComputeHomogenizedLagrangianStrainTempl<is_ad>::validParams()
 {
   InputParameters params = HomogenizationInterface<Material>::validParams();
   params.addClassDescription("Calculate eigenstrain-like contribution from the homogenization "
@@ -27,18 +29,22 @@ ComputeHomogenizedLagrangianStrain::validParams()
   return params;
 }
 
-ComputeHomogenizedLagrangianStrain::ComputeHomogenizedLagrangianStrain(
+template <bool is_ad>
+ComputeHomogenizedLagrangianStrainTempl<is_ad>::ComputeHomogenizedLagrangianStrainTempl(
     const InputParameters & parameters)
   : HomogenizationInterface<Material>(parameters),
-    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
-    _macro_gradient(coupledScalarValue("macro_gradient")),
-    _homogenization_contribution(
-        declareProperty<RankTwoTensor>(_base_name + "homogenization_gradient_name"))
+    _base_name(this->isParamValid("base_name")
+                   ? this->template getParam<std::string>("base_name") + "_"
+                   : ""),
+    _macro_gradient(coupledGenericScalarValue<is_ad>("macro_gradient")),
+    _homogenization_contribution(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        _base_name + "homogenization_gradient_name"))
 {
 }
 
+template <bool is_ad>
 void
-ComputeHomogenizedLagrangianStrain::computeQpProperties()
+ComputeHomogenizedLagrangianStrainTempl<is_ad>::computeQpProperties()
 {
   _homogenization_contribution[_qp].zero();
   unsigned int count = 0;
@@ -48,3 +54,6 @@ ComputeHomogenizedLagrangianStrain::computeQpProperties()
     _homogenization_contribution[_qp](i, j) = _macro_gradient[count++];
   }
 }
+
+template class ComputeHomogenizedLagrangianStrainTempl<false>;
+template class ComputeHomogenizedLagrangianStrainTempl<true>;
