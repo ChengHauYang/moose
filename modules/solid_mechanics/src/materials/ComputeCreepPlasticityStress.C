@@ -15,11 +15,13 @@
 #include "libmesh/int_range.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeCreepPlasticityStress);
+registerMooseObject("SolidMechanicsApp", ADComputeCreepPlasticityStress);
 
+template <bool is_ad>
 InputParameters
-ComputeCreepPlasticityStress::validParams()
+ComputeCreepPlasticityStressTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeMultipleInelasticStressBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Compute state (stress and internal parameters such as inelastic "
                              "strains and internal parameters) using an Newton process for one "
                              "creep and one plasticity model");
@@ -28,45 +30,69 @@ ComputeCreepPlasticityStress::validParams()
   params.addRequiredParam<MaterialName>(
       "plasticity_model", "Plasticity model that derives from IsotropicPlasticityStressUpdate.");
 
+  if constexpr (is_ad)
+  {
+    params.suppressParameter<std::vector<MaterialName>>("inelastic_models");
+    params.suppressParameter<bool>("cycle_models");
+  }
   return params;
 }
 
-ComputeCreepPlasticityStress::ComputeCreepPlasticityStress(const InputParameters & parameters)
-  : ComputeMultipleInelasticStressBase(parameters)
+template <bool is_ad>
+ComputeCreepPlasticityStressTempl<is_ad>::ComputeCreepPlasticityStressTempl(
+    const InputParameters & parameters)
+  : Base(parameters)
 {
 }
 
+template <bool is_ad>
 std::vector<MaterialName>
-ComputeCreepPlasticityStress::getInelasticModelNames()
+ComputeCreepPlasticityStressTempl<is_ad>::getInelasticModelNames()
 {
-  std::vector<MaterialName> names = {getParam<MaterialName>("creep_model"),
-                                     getParam<MaterialName>("plasticity_model")};
+  std::vector<MaterialName> names = {this->template getParam<MaterialName>("creep_model"),
+                                     this->template getParam<MaterialName>("plasticity_model")};
   return names;
 }
 
+template <bool is_ad>
 void
-ComputeCreepPlasticityStress::initialSetup()
+ComputeCreepPlasticityStressTempl<is_ad>::initialSetup()
 {
-  ComputeMultipleInelasticStressBase::initialSetup();
+  Base::initialSetup();
 
   if (_models.size() != 2)
     mooseError("Error in ComputeCreepPlasticityStress: two models are required.");
 
-  _creep_model = dynamic_cast<PowerLawCreepStressUpdate *>(_models[0]);
+  _creep_model = dynamic_cast<PowerLawCreepStressUpdateTempl<is_ad> *>(_models[0]);
   if (!_creep_model)
-    mooseError("Model " + getParam<MaterialName>("creep_model") +
+    mooseError("Model " + this->template getParam<MaterialName>("creep_model") +
                " is not a compatible creep model in ComputeCreepPlasticityStress.");
 
-  _plasticity_model = dynamic_cast<IsotropicPlasticityStressUpdate *>(_models[1]);
+  _plasticity_model = dynamic_cast<IsotropicPlasticityStressUpdateTempl<is_ad> *>(_models[1]);
   if (!_plasticity_model)
-    mooseError("Model " + getParam<MaterialName>("plasticity_model") +
+    mooseError("Model " + this->template getParam<MaterialName>("plasticity_model") +
                " is not a compatible plasticity model in ComputeCreepPlasticityStress.");
 }
 
+template <bool is_ad>
 void
-ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_increment,
-                                            RankTwoTensor & combined_inelastic_strain_increment)
+ComputeCreepPlasticityStressTempl<is_ad>::updateModel(unsigned int i,
+                                                      GenericRankTwoTensor<is_ad> & strain)
 {
+  if constexpr (is_ad)
+    this->computeAdmissibleState(i, strain, _inelastic_strain_increment[i]);
+  else
+    this->computeAdmissibleState(
+        i, strain, _inelastic_strain_increment[i], this->_consistent_tangent_operator[i]);
+}
+
+template <bool is_ad>
+void
+ComputeCreepPlasticityStressTempl<is_ad>::updateQpState(
+    GenericRankTwoTensor<is_ad> & elastic_strain_increment,
+    GenericRankTwoTensor<is_ad> & combined_inelastic_strain_increment)
+{
+  using std::sqrt;
   if (_internal_solve_full_iteration_history == true)
   {
     _console << std::endl
@@ -80,17 +106,16 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
   elastic_strain_increment = _strain_increment[_qp];
   computeStress(elastic_strain_increment, _stress[_qp]);
 
-  const RankTwoTensor trial_stress = _stress[_qp];
-  const RankTwoTensor deviatoric_trial_stress = trial_stress.deviatoric();
-  const Real effective_trial_stress =
-      std::sqrt(1.5 * deviatoric_trial_stress.doubleContraction(deviatoric_trial_stress));
+  const GenericRankTwoTensor<is_ad> trial_stress = _stress[_qp];
+  const GenericRankTwoTensor<is_ad> deviatoric_trial_stress = trial_stress.deviatoric();
+  const GenericReal<is_ad> effective_trial_stress =
+      sqrt(1.5 * deviatoric_trial_stress.doubleContraction(deviatoric_trial_stress));
 
   //
   // First, compute creep response assuming no plasticity
   //
   _creep_model->setQp(_qp);
-  computeAdmissibleState(
-      0, elastic_strain_increment, _inelastic_strain_increment[0], _consistent_tangent_operator[0]);
+  updateModel(0, elastic_strain_increment);
   _effective_creep_strain_increment = _creep_model->effectiveInelasticStrainIncrement();
 
   //
@@ -98,25 +123,22 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
   // If no yielding, we are done.
   //
   _plasticity_model->setQp(_qp);
-  computeAdmissibleState(
-      1, elastic_strain_increment, _inelastic_strain_increment[1], _consistent_tangent_operator[1]);
+  updateModel(1, elastic_strain_increment);
   _effective_plastic_strain_increment = _plasticity_model->effectiveInelasticStrainIncrement();
-  const Real yield_condition = _plasticity_model->yieldCondition();
+  const GenericReal<is_ad> yield_condition = _plasticity_model->yieldCondition();
 
   if (yield_condition > 0.0) // yielding even with maximum creep strain
   {
-    const Real max_effective_creep_strain_increment = _effective_creep_strain_increment;
+    const GenericReal<is_ad> max_effective_creep_strain_increment =
+        _effective_creep_strain_increment;
 
     //
     // Compute plastic response given no creep
     //
     elastic_strain_increment = _strain_increment[_qp];
     _stress[_qp] = trial_stress;
-    computeAdmissibleState(1,
-                           elastic_strain_increment,
-                           _inelastic_strain_increment[1],
-                           _consistent_tangent_operator[1]);
-    const Real max_effective_plastic_strain_increment =
+    updateModel(1, elastic_strain_increment);
+    const GenericReal<is_ad> max_effective_plastic_strain_increment =
         _plasticity_model->effectiveInelasticStrainIncrement();
 
     //
@@ -130,9 +152,9 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
     // Since we send in the total scalar inelastic strain (creep and plasticity), we need to correct
     // the second term by adding the plastic strain.
     //
-    Real creep_residual = _creep_model->computeResidual(effective_trial_stress,
-                                                        _effective_creep_strain_increment +
-                                                            _effective_plastic_strain_increment);
+    GenericReal<is_ad> creep_residual = _creep_model->computeResidual(
+        effective_trial_stress,
+        _effective_creep_strain_increment + _effective_plastic_strain_increment);
     creep_residual += _effective_plastic_strain_increment;
 
     //
@@ -143,15 +165,15 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
     // Since we send in the plastic inelastic strain (for calculation of r), we must subtract the
     // creep strain to correct the final term in our desired residual
     //
-    Real plasticity_residual = _plasticity_model->computeResidual(
+    GenericReal<is_ad> plasticity_residual = _plasticity_model->computeResidual(
         effective_trial_stress, _effective_plastic_strain_increment);
     plasticity_residual -= _effective_creep_strain_increment;
 
     unsigned int counter = 0;
-    Real residual = 0;
-    const Real threeG =
+    GenericReal<is_ad> residual = 0;
+    const GenericReal<is_ad> threeG =
         3.0 * ElasticityTensorTools::getIsotropicShearModulus(_elasticity_tensor[_qp]);
-    const Real reference_residual = effective_trial_stress / threeG;
+    const GenericReal<is_ad> reference_residual = effective_trial_stress / threeG;
 
     do
     {
@@ -164,25 +186,25 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
       //
       // A11 (creep,creep)
       //
-      Real A11 = _creep_model->computeDerivative(effective_trial_stress,
-                                                 _effective_creep_strain_increment +
-                                                     _effective_plastic_strain_increment);
+      GenericReal<is_ad> A11 = _creep_model->computeDerivative(
+          effective_trial_stress,
+          _effective_creep_strain_increment + _effective_plastic_strain_increment);
       //
       // A12 (creep,plasticity)
       //
-      Real A12 = A11 + 1.0;
+      GenericReal<is_ad> A12 = A11 + 1.0;
       //
       // A21 (plasticity,creep)
       //
-      Real A21 = -1.0;
+      GenericReal<is_ad> A21 = -1.0;
       //
       // A22 (plasticity,plasticity)
       //
-      Real A22 = _plasticity_model->computeDerivative(effective_trial_stress,
-                                                      _effective_plastic_strain_increment);
+      GenericReal<is_ad> A22 = _plasticity_model->computeDerivative(
+          effective_trial_stress, _effective_plastic_strain_increment);
 
-      Real rhs1 = creep_residual;
-      Real rhs2 = plasticity_residual;
+      GenericReal<is_ad> rhs1 = creep_residual;
+      GenericReal<is_ad> rhs2 = plasticity_residual;
 
       //
       // Solve
@@ -190,13 +212,13 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
       // A11*a + A21 = 0
       // A11*a = -A21
       // a = -A21/A11
-      const Real a = -A21 / A11;
+      const GenericReal<is_ad> a = -A21 / A11;
       A21 = 0;
       A22 += a * A12;
       rhs2 += a * rhs1;
 
-      Real x2 = rhs2 / A22;
-      Real x1 = (rhs1 - A12 * x2) / A11;
+      GenericReal<is_ad> x2 = rhs2 / A22;
+      GenericReal<is_ad> x1 = (rhs1 - A12 * x2) / A11;
 
       while (_effective_creep_strain_increment - x1 < 0)
         x1 *= 0.5;
@@ -213,11 +235,11 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
       if (effective_trial_stress < threeG * (_effective_creep_strain_increment - x1 +
                                              _effective_plastic_strain_increment - x2))
       {
-        const Real sum =
+        const GenericReal<is_ad> sum =
             _effective_creep_strain_increment - x1 + _effective_plastic_strain_increment - x2;
-        const Real factor = 0.9 * effective_trial_stress / (threeG * sum);
-        const Real cNew = (_effective_creep_strain_increment - x1) * factor;
-        const Real pNew = (_effective_plastic_strain_increment - x2) * factor;
+        const GenericReal<is_ad> factor = 0.9 * effective_trial_stress / (threeG * sum);
+        const GenericReal<is_ad> cNew = (_effective_creep_strain_increment - x1) * factor;
+        const GenericReal<is_ad> pNew = (_effective_plastic_strain_increment - x2) * factor;
         x1 = _effective_creep_strain_increment - cNew;
         x2 = _effective_plastic_strain_increment - pNew;
       }
@@ -239,13 +261,13 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
                                                                _effective_plastic_strain_increment);
       plasticity_residual -= _effective_creep_strain_increment;
 
-      residual =
-          std::sqrt(creep_residual * creep_residual + plasticity_residual * plasticity_residual);
+      residual = sqrt(creep_residual * creep_residual + plasticity_residual * plasticity_residual);
 
       if (_internal_solve_full_iteration_history == true)
       {
         _console << "stress iteration number = " << counter << "\n relative residual = "
-                 << (0 == reference_residual ? 0 : residual / reference_residual)
+                 << (0 == reference_residual ? GenericReal<is_ad>(0)
+                                             : residual / reference_residual)
                  << "\n stress convergence relative tolerance = " << _relative_tolerance
                  << "\n absolute residual = " << residual
                  << "\n creep residual = " << creep_residual
@@ -268,7 +290,7 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
     {
       std::stringstream msg;
       msg << "\n relative residual = "
-          << (0 == reference_residual ? 0 : residual / reference_residual)
+          << (0 == reference_residual ? GenericReal<is_ad>(0) : residual / reference_residual)
           << "\n stress convergence relative tolerance = " << _relative_tolerance
           << "\n absolute residual = " << residual << "\n creep residual = " << creep_residual
           << "\n plasticity residual = " << plasticity_residual
@@ -295,18 +317,20 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
     elastic_strain_increment = _strain_increment[_qp] - combined_inelastic_strain_increment;
     _stress[_qp] = _elasticity_tensor[_qp] * (elastic_strain_increment + _elastic_strain_old[_qp]);
 
-    computeTangentOperators();
+    if constexpr (!is_ad)
+      computeTangentOperators();
   }
-  else
+  else if constexpr (!is_ad)
   {
     // The tangent for creep was called in the initial creep solve.
 
     // Set the tangent for plasticity to zero
-    _consistent_tangent_operator[1].zero();
+    this->_consistent_tangent_operator[1].zero();
   }
 
-  if (_fe_problem.currentlyComputingJacobian())
-    computeQpJacobianMult();
+  if constexpr (!is_ad)
+    if (this->_fe_problem.currentlyComputingJacobian())
+      this->computeQpJacobianMult();
 
   _material_timestep_limit[_qp] = 0.0;
   for (const auto i_rmm : make_range(_num_models))
@@ -318,9 +342,11 @@ ComputeCreepPlasticityStress::updateQpState(RankTwoTensor & elastic_strain_incre
     _material_timestep_limit[_qp] = 1.0 / _material_timestep_limit[_qp];
 }
 
+template <bool is_ad>
 void
-ComputeCreepPlasticityStress::computeStress(const RankTwoTensor & elastic_strain_increment,
-                                            RankTwoTensor & stress)
+ComputeCreepPlasticityStressTempl<is_ad>::computeStress(
+    const GenericRankTwoTensor<is_ad> & elastic_strain_increment,
+    GenericRankTwoTensor<is_ad> & stress)
 {
   // form the stress, with the check for changed elasticity constants
   if (_is_elasticity_tensor_guaranteed_isotropic || !_perform_finite_strain_rotations)
@@ -334,15 +360,17 @@ ComputeCreepPlasticityStress::computeStress(const RankTwoTensor & elastic_strain
   }
 }
 
+template <>
 void
-ComputeCreepPlasticityStress::computeTangentOperators()
+ComputeCreepPlasticityStressTempl<false>::computeTangentOperators()
 {
+  using std::sqrt;
   auto elastic_strain_inc = _strain_increment[_qp] - _inelastic_strain_increment[1];
 
   RankTwoTensor stress;
   computeStress(elastic_strain_inc, stress);
   RankTwoTensor deviatoric_stress = stress.deviatoric();
-  Real effective_stress = std::sqrt(1.5 * deviatoric_stress.doubleContraction(deviatoric_stress));
+  Real effective_stress = sqrt(1.5 * deviatoric_stress.doubleContraction(deviatoric_stress));
 
   _creep_model->computeTangentOperator(
       effective_stress, _stress[_qp], _consistent_tangent_operator[0]);
@@ -351,15 +379,17 @@ ComputeCreepPlasticityStress::computeTangentOperators()
 
   computeStress(elastic_strain_inc, stress);
   deviatoric_stress = stress.deviatoric();
-  effective_stress = std::sqrt(1.5 * deviatoric_stress.doubleContraction(deviatoric_stress));
+  effective_stress = sqrt(1.5 * deviatoric_stress.doubleContraction(deviatoric_stress));
 
   _plasticity_model->computeTangentOperator(
       effective_stress, _stress[_qp], _consistent_tangent_operator[1]);
 }
 
+template <bool is_ad>
 void
-ComputeCreepPlasticityStress::computeInelasticStrainIncrements(
-    Real effective_trial_stress, const RankTwoTensor & deviatoric_trial_stress)
+ComputeCreepPlasticityStressTempl<is_ad>::computeInelasticStrainIncrements(
+    GenericReal<is_ad> effective_trial_stress,
+    const GenericRankTwoTensor<is_ad> & deviatoric_trial_stress)
 {
   if (!MooseUtils::absoluteFuzzyEqual(effective_trial_stress, 0.0))
   {
@@ -384,8 +414,9 @@ ComputeCreepPlasticityStress::computeInelasticStrainIncrements(
   }
 }
 
+template <bool is_ad>
 void
-ComputeCreepPlasticityStress::finalizeConstitutiveModels()
+ComputeCreepPlasticityStressTempl<is_ad>::finalizeConstitutiveModels()
 {
   _creep_model->updateEffectiveInelasticStrainIncrement(_effective_creep_strain_increment);
   _plasticity_model->updateEffectiveInelasticStrainIncrement(_effective_plastic_strain_increment);
@@ -395,3 +426,6 @@ ComputeCreepPlasticityStress::finalizeConstitutiveModels()
   _creep_model->computeStressFinalize(_inelastic_strain_increment[0]);
   _plasticity_model->computeStressFinalize(_inelastic_strain_increment[1]);
 }
+
+template class ComputeCreepPlasticityStressTempl<false>;
+template class ComputeCreepPlasticityStressTempl<true>;

@@ -19,20 +19,23 @@
  *    \dot{Fth} * Fth^{-1} = \dot{_temperature} * _thermal_expansion_coefficients;
  *    thermal_eigenstrain = 0.5 * (Fth^{T} * Fth - I)
  */
-class ComputeCrystalPlasticityThermalEigenstrain
-  : public DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBase>
+template <bool is_ad>
+class ComputeCrystalPlasticityThermalEigenstrainTempl
+  : public DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>>
 {
+  using Base = DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>>;
+
 public:
   static InputParameters validParams();
 
-  ComputeCrystalPlasticityThermalEigenstrain(const InputParameters & parameters);
+  ComputeCrystalPlasticityThermalEigenstrainTempl(const InputParameters & parameters);
 
 protected:
   ///Compute the deformation gradient due to thermal expansion
   virtual void computeQpDeformationGradient() override;
 
   ///Temperature variable value
-  const VariableValue & _temperature;
+  const GenericVariableValue<is_ad> & _temperature;
   const VariableValue & _temperature_old;
 
   ///Stores the derivative of the deforamtion gradient w.r.t temperature
@@ -42,5 +45,19 @@ protected:
   const RankTwoTensor _thermal_expansion_coefficients;
 
   ///Stores the thermal expansion coefficient w.r.t. the lattice symmetry axis
-  MaterialProperty<RankTwoTensor> & _lattice_thermal_expansion_coefficients;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _lattice_thermal_expansion_coefficients;
+
+  using Base::_crysrot;
+  using Base::_deformation_gradient;
+  using Base::_deformation_gradient_name;
+  using Base::_deformation_gradient_old;
+  using Base::_dt;
+  using Base::_eigenstrain_name;
+  using Base::_qp;
+  using Base::_substep_dt;
 };
+
+using ComputeCrystalPlasticityThermalEigenstrain =
+    ComputeCrystalPlasticityThermalEigenstrainTempl<false>;
+using ADComputeCrystalPlasticityThermalEigenstrain =
+    ComputeCrystalPlasticityThermalEigenstrainTempl<true>;

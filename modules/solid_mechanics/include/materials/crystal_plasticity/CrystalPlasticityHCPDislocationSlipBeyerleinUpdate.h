@@ -11,19 +11,21 @@
 
 #include "CrystalPlasticityStressUpdateBase.h"
 
-class CrystalPlasticityHCPDislocationSlipBeyerleinUpdate;
-
 /**
  * CrystalPlasticityHCPDislocationSlipBeyerleinUpdate computes the dislocation
  * forest evolution for the prismatic, pyramidal, and basal slip systems
  */
 
-class CrystalPlasticityHCPDislocationSlipBeyerleinUpdate : public CrystalPlasticityStressUpdateBase
+template <bool is_ad>
+class CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl
+  : public CrystalPlasticityStressUpdateBaseTempl<is_ad>
 {
+  using Base = CrystalPlasticityStressUpdateBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityHCPDislocationSlipBeyerleinUpdate(const InputParameters & parameters);
+  CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties() override;
@@ -37,10 +39,11 @@ protected:
 
   virtual bool calculateSlipRate() override;
 
-  virtual void
-  calculateEquivalentSlipIncrement(RankTwoTensor & /*equivalent_slip_increment*/) override;
+  virtual void calculateEquivalentSlipIncrement(
+      GenericRankTwoTensor<is_ad> & /*equivalent_slip_increment*/) override;
 
-  virtual void calculateConstitutiveSlipDerivative(std::vector<Real> & dslip_dtau) override;
+  virtual void
+  calculateConstitutiveSlipDerivative(std::vector<GenericReal<is_ad>> & dslip_dtau) override;
 
   virtual void cacheStateVariablesBeforeUpdate() override;
 
@@ -99,7 +102,7 @@ protected:
    * twins are considered, this method should be overwritten to account for the
    * influence of the twin dislocations.
    */
-  virtual void calculateGrainSizeResistance(DenseVector<Real> & lattice_resistance);
+  virtual void calculateGrainSizeResistance(DenseVector<GenericReal<is_ad>> & lattice_resistance);
 
   /**
    * Determines if the state variables, e.g. defect densities, have converged
@@ -113,20 +116,20 @@ protected:
   bool isSubstructureDislocationDensityConverged();
 
   /// Coupled temperature variable
-  const VariableValue & _temperature;
+  const GenericVariableValue<is_ad> & _temperature;
 
   ///@{Slip forest dislocation densities
-  MaterialProperty<std::vector<Real>> & _forest_dislocation_density;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _forest_dislocation_density;
   const MaterialProperty<std::vector<Real>> & _forest_dislocation_density_old;
-  MaterialProperty<std::vector<Real>> & _forest_dislocation_increment;
-  MaterialProperty<std::vector<Real>> & _forest_dislocations_removed_increment;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _forest_dislocation_increment;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _forest_dislocations_removed_increment;
   const Real _initial_forest_dislocation_density;
   ///@}
 
   ///@{Sessile substructure dislocation density across all slip systems
-  MaterialProperty<Real> & _total_substructure_density;
+  GenericMaterialProperty<Real, is_ad> & _total_substructure_density;
   const MaterialProperty<Real> & _total_substructure_density_old;
-  MaterialProperty<Real> & _total_substructure_density_increment;
+  GenericMaterialProperty<Real, is_ad> & _total_substructure_density_increment;
   const Real _initial_substructure_density;
   ///@}
 
@@ -182,15 +185,15 @@ protected:
   const Real _grain_size;
 
   ///@{Stores the slip system resistance, dislocation densities from the previous substep
-  std::vector<Real> _previous_substep_slip_resistance;
-  std::vector<Real> _previous_substep_forest_dislocations;
-  Real _previous_substep_total_substructure_density;
+  std::vector<GenericReal<is_ad>> _previous_substep_slip_resistance;
+  std::vector<GenericReal<is_ad>> _previous_substep_forest_dislocations;
+  GenericReal<is_ad> _previous_substep_total_substructure_density;
   ///@}
 
   ///@{ Caching current slip resistance, dislocation density values before final update
-  std::vector<Real> _slip_resistance_before_update;
-  std::vector<Real> _forest_dislocations_before_update;
-  Real _total_substructure_density_before_update;
+  std::vector<GenericReal<is_ad>> _slip_resistance_before_update;
+  std::vector<GenericReal<is_ad>> _forest_dislocations_before_update;
+  GenericReal<is_ad> _total_substructure_density_before_update;
   ///@}
 
   /**
@@ -207,4 +210,24 @@ protected:
    * value by a single timestep.
    */
   const MaterialProperty<Real> * const _twin_volume_fraction_total;
+
+  using Base::_base_name;
+  using Base::_flow_direction;
+  using Base::_number_slip_systems;
+  using Base::_print_convergence_message;
+  using Base::_qp;
+  using Base::_rel_state_var_tol;
+  using Base::_resistance_tol;
+  using Base::_slip_incr_tol;
+  using Base::_slip_increment;
+  using Base::_slip_resistance;
+  using Base::_slip_resistance_old;
+  using Base::_substep_dt;
+  using Base::_tau;
+  using Base::_zero_tol;
 };
+
+using CrystalPlasticityHCPDislocationSlipBeyerleinUpdate =
+    CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<false>;
+using ADCrystalPlasticityHCPDislocationSlipBeyerleinUpdate =
+    CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<true>;

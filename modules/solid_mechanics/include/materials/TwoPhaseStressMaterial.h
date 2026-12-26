@@ -18,34 +18,38 @@
  * Construct a global strain from the phase strains in a manner that is consistent
  * with the construction of the global elastic energy by DerivativeTwoPhaseMaterial.
  */
-class TwoPhaseStressMaterial : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class TwoPhaseStressMaterialTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  TwoPhaseStressMaterial(const InputParameters & parameters);
+  TwoPhaseStressMaterialTempl(const InputParameters & parameters);
 
 protected:
   virtual void computeQpProperties();
 
   // switching function
-  const MaterialProperty<Real> & _h_eta;
+  const GenericMaterialProperty<Real, is_ad> & _h_eta;
 
   // phase A material properties
   std::string _base_A;
-  const MaterialProperty<RankTwoTensor> & _stress_A;
-  const MaterialProperty<RankFourTensor> & _dstress_dstrain_A;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _stress_A;
+  const MaterialProperty<RankFourTensor> * _dstress_dstrain_A;
 
   // phase B material properties
   std::string _base_B;
-  const MaterialProperty<RankTwoTensor> & _stress_B;
-  const MaterialProperty<RankFourTensor> & _dstress_dstrain_B;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _stress_B;
+  const MaterialProperty<RankFourTensor> * _dstress_dstrain_B;
 
   // global material properties
   const std::string _base_name;
-  MaterialProperty<RankTwoTensor> & _stress;
-  MaterialProperty<RankFourTensor> & _dstress_dstrain;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _stress;
+  MaterialProperty<RankFourTensor> * _dstress_dstrain;
 
   /// Global extra stress tensor
-  const MaterialProperty<RankTwoTensor> & _global_extra_stress;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _global_extra_stress;
 };
+
+using TwoPhaseStressMaterial = TwoPhaseStressMaterialTempl<false>;
+using ADTwoPhaseStressMaterial = TwoPhaseStressMaterialTempl<true>;

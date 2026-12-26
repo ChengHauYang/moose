@@ -15,16 +15,25 @@
  * This user object classs
  * Computes equivalent plastic strain rate
  */
-class HEVPEqvPlasticStrainRate : public HEVPInternalVarRateUOBase
+template <bool is_ad>
+class HEVPEqvPlasticStrainRateTempl : public HEVPInternalVarRateUOBaseTempl<is_ad>
 {
+  using Base = HEVPInternalVarRateUOBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  HEVPEqvPlasticStrainRate(const InputParameters & parameters);
+  HEVPEqvPlasticStrainRateTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real &) const;
-  virtual bool computeDerivative(unsigned int, const std::string &, Real &) const;
+  bool computeValue(unsigned int, GenericReal<is_ad> &) const override;
+  bool computeDerivative(unsigned int, const std::string &, GenericReal<is_ad> &) const override;
 
 protected:
   Real _h;
+
+  using Base::_flow_rate;
+  using Base::_flow_rate_prop_name;
 };
+
+using HEVPEqvPlasticStrainRate = HEVPEqvPlasticStrainRateTempl<false>;
+using ADHEVPEqvPlasticStrainRate = HEVPEqvPlasticStrainRateTempl<true>;

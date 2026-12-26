@@ -8,6 +8,7 @@
 //* https://www.gnu.org/licenses/lgpl-2.1.html
 
 #include "ComputeMultipleCrystalPlasticityStress.h"
+#include "LagrangianRotation.h"
 
 #include "CrystalPlasticityStressUpdateBase.h"
 #include "libmesh/utility.h"
@@ -15,11 +16,13 @@
 #include "MooseException.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeMultipleCrystalPlasticityStress);
+registerMooseObject("SolidMechanicsApp", ADComputeMultipleCrystalPlasticityStress);
 
+template <bool is_ad>
 InputParameters
-ComputeMultipleCrystalPlasticityStress::validParams()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeFiniteStrainElasticStress::validParams();
+  InputParameters params = Base::validParams();
 
   params.addClassDescription(
       "Crystal Plasticity base class: handles the Newton iteration over the stress residual and "
@@ -61,53 +64,68 @@ ComputeMultipleCrystalPlasticityStress::validParams()
   return params;
 }
 
-ComputeMultipleCrystalPlasticityStress::ComputeMultipleCrystalPlasticityStress(
+template <bool is_ad>
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::ComputeMultipleCrystalPlasticityStressTempl(
     const InputParameters & parameters)
-  : ComputeFiniteStrainElasticStress(parameters),
-    _num_models(getParam<std::vector<MaterialName>>("crystal_plasticity_models").size()),
-    _num_eigenstrains(getParam<std::vector<MaterialName>>("eigenstrain_names").size()),
-    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
-    _elasticity_tensor(getMaterialPropertyByName<RankFourTensor>(_base_name + "elasticity_tensor")),
-    _rtol(getParam<Real>("rtol")),
-    _abs_tol(getParam<Real>("abs_tol")),
-    _maxiter(getParam<unsigned int>("maxiter")),
-    _maxiterg(getParam<unsigned int>("maxiter_state_variable")),
-    _tan_mod_type(getParam<MooseEnum>("tan_mod_type").getEnum<TangentModuliType>()),
-    _max_substep_iter(getParam<unsigned int>("maximum_substep_iteration")),
-    _use_line_search(getParam<bool>("use_line_search")),
-    _min_line_search_step_size(getParam<Real>("min_line_search_step_size")),
-    _line_search_tolerance(getParam<Real>("line_search_tol")),
-    _line_search_max_iterations(getParam<unsigned int>("line_search_maxiter")),
-    _line_search_method(getParam<MooseEnum>("line_search_method").getEnum<LineSearchMethod>()),
-    _plastic_deformation_gradient(declareProperty<RankTwoTensor>("plastic_deformation_gradient")),
+  : Base(parameters),
+    _num_models(
+        this->template getParam<std::vector<MaterialName>>("crystal_plasticity_models").size()),
+    _num_eigenstrains(
+        this->template getParam<std::vector<MaterialName>>("eigenstrain_names").size()),
+    _base_name(this->isParamValid("base_name")
+                   ? this->template getParam<std::string>("base_name") + "_"
+                   : ""),
+    _elasticity_tensor(this->template getGenericMaterialPropertyByName<RankFourTensor, is_ad>(
+        _base_name + "elasticity_tensor")),
+    _rtol(this->template getParam<Real>("rtol")),
+    _abs_tol(this->template getParam<Real>("abs_tol")),
+    _maxiter(this->template getParam<unsigned int>("maxiter")),
+    _maxiterg(this->template getParam<unsigned int>("maxiter_state_variable")),
+    _tan_mod_type(
+        this->template getParam<MooseEnum>("tan_mod_type").template getEnum<TangentModuliType>()),
+    _max_substep_iter(this->template getParam<unsigned int>("maximum_substep_iteration")),
+    _use_line_search(this->template getParam<bool>("use_line_search")),
+    _min_line_search_step_size(this->template getParam<Real>("min_line_search_step_size")),
+    _line_search_tolerance(this->template getParam<Real>("line_search_tol")),
+    _line_search_max_iterations(this->template getParam<unsigned int>("line_search_maxiter")),
+    _line_search_method(this->template getParam<MooseEnum>("line_search_method")
+                            .template getEnum<LineSearchMethod>()),
+    _plastic_deformation_gradient(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        "plastic_deformation_gradient")),
     _plastic_deformation_gradient_old(
-        getMaterialPropertyOld<RankTwoTensor>("plastic_deformation_gradient")),
+        this->template getMaterialPropertyOld<RankTwoTensor>("plastic_deformation_gradient")),
     _eigenstrain_deformation_gradient(
-        _num_eigenstrains ? &declareProperty<RankTwoTensor>("eigenstrain_deformation_gradient")
+        _num_eigenstrains ? &this->template declareGenericProperty<RankTwoTensor, is_ad>(
+                                "eigenstrain_deformation_gradient")
                           : nullptr),
     _eigenstrain_deformation_gradient_old(
-        _num_eigenstrains
-            ? &getMaterialPropertyOld<RankTwoTensor>("eigenstrain_deformation_gradient")
-            : nullptr),
-    _deformation_gradient(getMaterialProperty<RankTwoTensor>(_base_name + "deformation_gradient")),
+        _num_eigenstrains ? &this->template getMaterialPropertyOld<RankTwoTensor>(
+                                "eigenstrain_deformation_gradient")
+                          : nullptr),
+    _deformation_gradient(this->template getGenericMaterialProperty<RankTwoTensor, is_ad>(
+        _base_name + "deformation_gradient")),
     _deformation_gradient_old(
-        getMaterialPropertyOld<RankTwoTensor>(_base_name + "deformation_gradient")),
-    _pk2(declareProperty<RankTwoTensor>("second_piola_kirchhoff_stress")),
-    _pk2_old(getMaterialPropertyOld<RankTwoTensor>("second_piola_kirchhoff_stress")),
-    _total_lagrangian_strain(
-        declareProperty<RankTwoTensor>("total_lagrangian_strain")), // Lagrangian strain
-    _updated_rotation(declareProperty<RankTwoTensor>("updated_rotation")),
-    _updated_rotation_old(getMaterialPropertyOld<RankTwoTensor>("updated_rotation")),
-    _misorientation(declareProperty<Real>("misorientation")),
-    _crysrot(getMaterialProperty<RankTwoTensor>(
+        this->template getMaterialPropertyOld<RankTwoTensor>(_base_name + "deformation_gradient")),
+    _pk2(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        "second_piola_kirchhoff_stress")),
+    _pk2_old(this->template getMaterialPropertyOld<RankTwoTensor>("second_piola_kirchhoff_stress")),
+    _total_lagrangian_strain(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        "total_lagrangian_strain")), // Lagrangian strain
+    _updated_rotation(
+        this->template declareGenericProperty<RankTwoTensor, is_ad>("updated_rotation")),
+    _updated_rotation_old(this->template getMaterialPropertyOld<RankTwoTensor>("updated_rotation")),
+    _misorientation(this->template declareGenericProperty<Real, is_ad>("misorientation")),
+    _crysrot(this->template getMaterialProperty<RankTwoTensor>(
         _base_name + "crysrot")), // defined in the elasticity tensor classes for crystal plasticity
-    _print_convergence_message(getParam<bool>("print_state_variable_convergence_error_messages"))
+    _print_convergence_message(
+        this->template getParam<bool>("print_state_variable_convergence_error_messages"))
 {
   _convergence_failed = false;
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::initQpStatefulProperties()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::initQpStatefulProperties()
 {
   _plastic_deformation_gradient[_qp].zero();
   _plastic_deformation_gradient[_qp].addIa(1.0);
@@ -144,17 +162,19 @@ ComputeMultipleCrystalPlasticityStress::initQpStatefulProperties()
   }
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::initialSetup()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::initialSetup()
 {
   // get crystal plasticity models
   std::vector<MaterialName> model_names =
-      getParam<std::vector<MaterialName>>("crystal_plasticity_models");
+      this->template getParam<std::vector<MaterialName>>("crystal_plasticity_models");
 
   for (unsigned int i = 0; i < _num_models; ++i)
   {
-    CrystalPlasticityStressUpdateBase * model =
-        dynamic_cast<CrystalPlasticityStressUpdateBase *>(&getMaterialByName(model_names[i]));
+    CrystalPlasticityStressUpdateBaseTempl<is_ad> * model =
+        dynamic_cast<CrystalPlasticityStressUpdateBaseTempl<is_ad> *>(
+            &this->getMaterialByName(model_names[i]));
 
     if (model)
     {
@@ -168,13 +188,13 @@ ComputeMultipleCrystalPlasticityStress::initialSetup()
 
   // get crystal plasticity eigenstrains
   std::vector<MaterialName> eigenstrain_names =
-      getParam<std::vector<MaterialName>>("eigenstrain_names");
+      this->template getParam<std::vector<MaterialName>>("eigenstrain_names");
 
   for (unsigned int i = 0; i < _num_eigenstrains; ++i)
   {
-    ComputeCrystalPlasticityEigenstrainBase * eigenstrain =
-        dynamic_cast<ComputeCrystalPlasticityEigenstrainBase *>(
-            &getMaterialByName(eigenstrain_names[i]));
+    ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad> * eigenstrain =
+        dynamic_cast<ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad> *>(
+            &this->getMaterialByName(eigenstrain_names[i]));
 
     if (eigenstrain)
       _eigenstrains.push_back(eigenstrain);
@@ -184,8 +204,9 @@ ComputeMultipleCrystalPlasticityStress::initialSetup()
   }
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::computeQpStress()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::computeQpStress()
 {
   for (unsigned int i = 0; i < _num_models; ++i)
   {
@@ -196,15 +217,23 @@ ComputeMultipleCrystalPlasticityStress::computeQpStress()
   for (unsigned int i = 0; i < _num_eigenstrains; ++i)
     _eigenstrains[i]->setQp(_qp);
 
-  updateStress(_stress[_qp], _Jacobian_mult[_qp]); // This is NOT the exact jacobian
+  if constexpr (is_ad)
+  {
+    RankFourTensor unused;
+    updateStress(_stress[_qp], unused);
+  }
+  else
+    updateStress(_stress[_qp],
+                 this->_Jacobian_mult[_qp]); // Approximate tangent for the non-AD path
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::updateStress(RankTwoTensor & cauchy_stress,
-                                                     RankFourTensor & jacobian_mult)
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::updateStress(
+    GenericRankTwoTensor<is_ad> & cauchy_stress, RankFourTensor & jacobian_mult)
 {
   // Does not support face/boundary material property calculation
-  if (isBoundaryMaterial())
+  if (this->isBoundaryMaterial())
     return;
 
   // Initialize substepping variables
@@ -267,8 +296,9 @@ ComputeMultipleCrystalPlasticityStress::updateStress(RankTwoTensor & cauchy_stre
   postSolveQp(cauchy_stress, jacobian_mult);
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::preSolveQp()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::preSolveQp()
 {
   for (unsigned int i = 0; i < _num_models; ++i)
     _models[i]->setInitialConstitutiveVariableValues();
@@ -277,8 +307,9 @@ ComputeMultipleCrystalPlasticityStress::preSolveQp()
   _inverse_plastic_deformation_grad_old = _plastic_deformation_gradient_old[_qp].inverse();
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::solveQp()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::solveQp()
 {
   for (unsigned int i = 0; i < _num_models; ++i)
   {
@@ -299,23 +330,29 @@ ComputeMultipleCrystalPlasticityStress::solveQp()
   _inverse_plastic_deformation_grad_old = _inverse_plastic_deformation_grad;
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::postSolveQp(RankTwoTensor & cauchy_stress,
-                                                    RankFourTensor & jacobian_mult)
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::postSolveQp(
+    GenericRankTwoTensor<is_ad> & cauchy_stress, RankFourTensor & jacobian_mult)
 {
+  using std::abs, std::acos;
   cauchy_stress = _elastic_deformation_gradient * _pk2[_qp] *
                   _elastic_deformation_gradient.transpose() / _elastic_deformation_gradient.det();
 
-  calcTangentModuli(jacobian_mult);
+  if constexpr (!is_ad)
+    calcTangentModuli(jacobian_mult);
 
   _total_lagrangian_strain[_qp] =
       _deformation_gradient[_qp].transpose() * _deformation_gradient[_qp] -
-      RankTwoTensor::Identity();
+      GenericRankTwoTensor<is_ad>::Identity();
   _total_lagrangian_strain[_qp] = _total_lagrangian_strain[_qp] * 0.5;
 
   // Calculate crystal rotation to track separately
-  RankTwoTensor rot;
-  _elastic_deformation_gradient.getRUDecompositionRotation(rot);
+  GenericRankTwoTensor<is_ad> rot;
+  if constexpr (is_ad)
+    rot = LagrangianKinematics::polarRotation(_elastic_deformation_gradient);
+  else
+    _elastic_deformation_gradient.getRUDecompositionRotation(rot);
   _updated_rotation[_qp] = rot * _crysrot[_qp];
 
   // Calculate the misorientation
@@ -333,11 +370,18 @@ ComputeMultipleCrystalPlasticityStress::postSolveQp(RankTwoTensor & cauchy_stres
     else
       mooseError("Misorientation value is undefined. This should not happen.");
   }
-  _misorientation[_qp] = std::acos(cos_val);
+  if constexpr (is_ad)
+    if (abs(cos_val) == 1.0)
+    {
+      _misorientation[_qp] = cos_val > 0 ? 0.0 : libMesh::pi;
+      return;
+    }
+  _misorientation[_qp] = acos(cos_val);
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::solveStateVariables()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::solveStateVariables()
 {
   unsigned int iteration;
   bool iter_flag = true;
@@ -414,11 +458,12 @@ ComputeMultipleCrystalPlasticityStress::solveStateVariables()
   }
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::solveStress()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::solveStress()
 {
   unsigned int iteration = 0;
-  RankTwoTensor dpk2;
+  GenericRankTwoTensor<is_ad> dpk2;
   Real rnorm, rnorm0, rnorm_prev;
 
   // Calculate stress residual
@@ -435,12 +480,14 @@ ComputeMultipleCrystalPlasticityStress::solveStress()
     return;
   }
 
-  rnorm = _residual_tensor.L2norm();
+  rnorm = MetaPhysicL::raw_value(_residual_tensor.L2norm());
   rnorm0 = rnorm;
 
   // Check for stress residual tolerance; different from user object version which
   // compares the absolute tolerance of only the original rnorm value
-  while (rnorm > _rtol * rnorm0 && rnorm > _abs_tol && iteration < _maxiter)
+  // At equilibrium a zero stress correction can still carry a nonzero strain derivative.
+  while (((is_ad && !iteration) || (rnorm > _rtol * rnorm0 && rnorm > _abs_tol)) &&
+         iteration < _maxiter)
   {
     // Calculate stress increment
     dpk2 = -_jacobian.invSymm() * _residual_tensor;
@@ -461,7 +508,7 @@ ComputeMultipleCrystalPlasticityStress::solveStress()
     }
 
     rnorm_prev = rnorm;
-    rnorm = _residual_tensor.L2norm();
+    rnorm = MetaPhysicL::raw_value(_residual_tensor.L2norm());
 
     if (_use_line_search && rnorm > rnorm_prev && !lineSearchUpdate(rnorm_prev, dpk2))
     {
@@ -473,7 +520,7 @@ ComputeMultipleCrystalPlasticityStress::solveStress()
     }
 
     if (_use_line_search)
-      rnorm = _residual_tensor.L2norm();
+      rnorm = MetaPhysicL::raw_value(_residual_tensor.L2norm());
 
     iteration++;
   }
@@ -497,8 +544,9 @@ ComputeMultipleCrystalPlasticityStress::solveStress()
 }
 
 // Calculates stress residual equation and jacobian
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::calculateResidualAndJacobian()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::calculateResidualAndJacobian()
 {
   calculateResidual();
   if (_convergence_failed)
@@ -506,10 +554,11 @@ ComputeMultipleCrystalPlasticityStress::calculateResidualAndJacobian()
   calculateJacobian();
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::calculateResidual()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::calculateResidual()
 {
-  RankTwoTensor ce, elastic_strain, ce_pk2, equivalent_slip_increment_per_model,
+  GenericRankTwoTensor<is_ad> ce, elastic_strain, ce_pk2, equivalent_slip_increment_per_model,
       equivalent_slip_increment, pk2_new;
 
   equivalent_slip_increment.zero();
@@ -532,8 +581,8 @@ ComputeMultipleCrystalPlasticityStress::calculateResidual()
     equivalent_slip_increment += equivalent_slip_increment_per_model;
   }
 
-  RankTwoTensor residual_equivalent_slip_increment =
-      RankTwoTensor::Identity() - equivalent_slip_increment;
+  GenericRankTwoTensor<is_ad> residual_equivalent_slip_increment =
+      GenericRankTwoTensor<is_ad>::Identity() - equivalent_slip_increment;
   _inverse_plastic_deformation_grad =
       _inverse_plastic_deformation_grad_old * residual_equivalent_slip_increment;
 
@@ -543,20 +592,22 @@ ComputeMultipleCrystalPlasticityStress::calculateResidual()
 
   ce = _elastic_deformation_gradient.transpose() * _elastic_deformation_gradient;
 
-  elastic_strain = ce - RankTwoTensor::Identity();
+  elastic_strain = ce - GenericRankTwoTensor<is_ad>::Identity();
   elastic_strain *= 0.5;
 
   pk2_new = _elasticity_tensor[_qp] * elastic_strain;
   _residual_tensor = _pk2[_qp] - pk2_new;
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::calculateJacobian()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::calculateJacobian()
 {
   // may not need to cache the dfpinvdpk2 here. need to double check
-  RankFourTensor dfedfpinv, deedfe, dfpinvdpk2, dfpinvdpk2_per_model;
+  GenericRankFourTensor<is_ad> dfedfpinv, deedfe, dfpinvdpk2, dfpinvdpk2_per_model;
 
-  RankTwoTensor ffeiginv = _temporary_deformation_gradient * _inverse_eigenstrain_deformation_grad;
+  GenericRankTwoTensor<is_ad> ffeiginv =
+      _temporary_deformation_gradient * _inverse_eigenstrain_deformation_grad;
 
   for (const auto i : make_range(Moose::dim))
     for (const auto j : make_range(Moose::dim))
@@ -581,12 +632,14 @@ ComputeMultipleCrystalPlasticityStress::calculateJacobian()
     dfpinvdpk2 += dfpinvdpk2_per_model;
   }
 
-  _jacobian =
-      RankFourTensor::IdentityFour() - (_elasticity_tensor[_qp] * deedfe * dfedfpinv * dfpinvdpk2);
+  _jacobian = GenericRankFourTensor<is_ad>::IdentityFour() -
+              (_elasticity_tensor[_qp] * deedfe * dfedfpinv * dfpinvdpk2);
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::calcTangentModuli(RankFourTensor & jacobian_mult)
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::calcTangentModuli(
+    RankFourTensor & jacobian_mult)
 {
   switch (_tan_mod_type)
   {
@@ -598,62 +651,74 @@ ComputeMultipleCrystalPlasticityStress::calcTangentModuli(RankFourTensor & jacob
   }
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::elastoPlasticTangentModuli(RankFourTensor & jacobian_mult)
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::elastoPlasticTangentModuli(
+    RankFourTensor & jacobian_mult)
 {
-  RankFourTensor tan_mod;
-  RankTwoTensor pk2fet, fepk2, feiginvfpinv;
-  RankFourTensor deedfe, dsigdpk2dfe, dfedf;
+  if constexpr (!is_ad)
+  {
+    GenericRankFourTensor<is_ad> tan_mod;
+    GenericRankTwoTensor<is_ad> pk2fet, fepk2, feiginvfpinv;
+    GenericRankFourTensor<is_ad> deedfe, dsigdpk2dfe, dfedf;
 
-  // Fill in the matrix stiffness material property
-  for (const auto i : make_range(Moose::dim))
-    for (const auto j : make_range(Moose::dim))
-      for (const auto k : make_range(Moose::dim))
-      {
-        deedfe(i, j, k, i) = deedfe(i, j, k, i) + _elastic_deformation_gradient(k, j) * 0.5;
-        deedfe(i, j, k, j) = deedfe(i, j, k, j) + _elastic_deformation_gradient(k, i) * 0.5;
-      }
+    // Fill in the matrix stiffness material property
+    for (const auto i : make_range(Moose::dim))
+      for (const auto j : make_range(Moose::dim))
+        for (const auto k : make_range(Moose::dim))
+        {
+          deedfe(i, j, k, i) = deedfe(i, j, k, i) + _elastic_deformation_gradient(k, j) * 0.5;
+          deedfe(i, j, k, j) = deedfe(i, j, k, j) + _elastic_deformation_gradient(k, i) * 0.5;
+        }
 
-  usingTensorIndices(i_, j_, k_, l_);
-  dsigdpk2dfe = _elastic_deformation_gradient.times<i_, k_, j_, l_>(_elastic_deformation_gradient) *
-                _elasticity_tensor[_qp] * deedfe;
+    usingTensorIndices(i_, j_, k_, l_);
+    dsigdpk2dfe = _elastic_deformation_gradient.template times<i_, k_, j_, l_>(
+                      _elastic_deformation_gradient) *
+                  _elasticity_tensor[_qp] * deedfe;
 
-  pk2fet = _pk2[_qp] * _elastic_deformation_gradient.transpose();
-  fepk2 = _elastic_deformation_gradient * _pk2[_qp];
+    pk2fet = _pk2[_qp] * _elastic_deformation_gradient.transpose();
+    fepk2 = _elastic_deformation_gradient * _pk2[_qp];
 
-  for (const auto i : make_range(Moose::dim))
-    for (const auto j : make_range(Moose::dim))
-      for (const auto l : make_range(Moose::dim))
-      {
-        tan_mod(i, j, i, l) += pk2fet(l, j);
-        tan_mod(i, j, j, l) += fepk2(i, l);
-      }
+    for (const auto i : make_range(Moose::dim))
+      for (const auto j : make_range(Moose::dim))
+        for (const auto l : make_range(Moose::dim))
+        {
+          tan_mod(i, j, i, l) += pk2fet(l, j);
+          tan_mod(i, j, j, l) += fepk2(i, l);
+        }
 
-  tan_mod += dsigdpk2dfe;
+    tan_mod += dsigdpk2dfe;
 
-  const auto je = _elastic_deformation_gradient.det();
-  if (je > 0.0)
-    tan_mod /= je;
+    const auto je = _elastic_deformation_gradient.det();
+    if (je > 0.0)
+      tan_mod /= je;
 
-  feiginvfpinv = _inverse_eigenstrain_deformation_grad * _inverse_plastic_deformation_grad;
-  for (const auto i : make_range(Moose::dim))
-    for (const auto j : make_range(Moose::dim))
-      for (const auto l : make_range(Moose::dim))
-        dfedf(i, j, i, l) = feiginvfpinv(l, j);
+    feiginvfpinv = _inverse_eigenstrain_deformation_grad * _inverse_plastic_deformation_grad;
+    for (const auto i : make_range(Moose::dim))
+      for (const auto j : make_range(Moose::dim))
+        for (const auto l : make_range(Moose::dim))
+          dfedf(i, j, i, l) = feiginvfpinv(l, j);
 
-  jacobian_mult = tan_mod * dfedf;
+    jacobian_mult = tan_mod * dfedf;
+  }
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::elasticTangentModuli(RankFourTensor & jacobian_mult)
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::elasticTangentModuli(
+    RankFourTensor & jacobian_mult)
 {
-  // update jacobian_mult
-  jacobian_mult = _elasticity_tensor[_qp];
+  if constexpr (!is_ad)
+  {
+    // update jacobian_mult
+    jacobian_mult = _elasticity_tensor[_qp];
+  }
 }
 
+template <bool is_ad>
 bool
-ComputeMultipleCrystalPlasticityStress::lineSearchUpdate(const Real & rnorm_prev,
-                                                         const RankTwoTensor & dpk2)
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::lineSearchUpdate(
+    const Real & rnorm_prev, const GenericRankTwoTensor<is_ad> & dpk2)
 {
   if (_line_search_method == LineSearchMethod::CutHalf)
   {
@@ -667,7 +732,7 @@ ComputeMultipleCrystalPlasticityStress::lineSearchUpdate(const Real & rnorm_prev
       _pk2[_qp] = _pk2[_qp] + step * dpk2;
 
       calculateResidual();
-      rnorm = _residual_tensor.L2norm();
+      rnorm = MetaPhysicL::raw_value(_residual_tensor.L2norm());
     } while (rnorm > rnorm_prev && step > _min_line_search_step_size);
 
     // has norm improved or is the step still above minumum search step size?
@@ -683,12 +748,12 @@ ComputeMultipleCrystalPlasticityStress::lineSearchUpdate(const Real & rnorm_prev
     Real rnorm = 1000.0;
 
     calculateResidual();
-    auto s_b = _residual_tensor.doubleContraction(dpk2);
+    auto s_b = MetaPhysicL::raw_value(_residual_tensor.doubleContraction(dpk2));
     const auto rnorm1 = _residual_tensor.L2norm();
     _pk2[_qp] = _pk2[_qp] - dpk2;
     calculateResidual();
-    auto s_a = _residual_tensor.doubleContraction(dpk2);
-    const auto rnorm0 = _residual_tensor.L2norm();
+    auto s_a = MetaPhysicL::raw_value(_residual_tensor.doubleContraction(dpk2));
+    const auto rnorm0 = MetaPhysicL::raw_value(_residual_tensor.L2norm());
     _pk2[_qp] = _pk2[_qp] + dpk2;
 
     if ((rnorm1 / rnorm0) < _line_search_tolerance || s_a * s_b > 0)
@@ -703,8 +768,8 @@ ComputeMultipleCrystalPlasticityStress::lineSearchUpdate(const Real & rnorm_prev
       step = 0.5 * (step_b + step_a);
       _pk2[_qp] = _pk2[_qp] + step * dpk2;
       calculateResidual();
-      s_m = _residual_tensor.doubleContraction(dpk2);
-      rnorm = _residual_tensor.L2norm();
+      s_m = MetaPhysicL::raw_value(_residual_tensor.doubleContraction(dpk2));
+      rnorm = MetaPhysicL::raw_value(_residual_tensor.L2norm());
 
       if (s_m * s_a < 0.0)
       {
@@ -726,8 +791,9 @@ ComputeMultipleCrystalPlasticityStress::lineSearchUpdate(const Real & rnorm_prev
     mooseError("Line search method is not provided.");
 }
 
+template <bool is_ad>
 void
-ComputeMultipleCrystalPlasticityStress::calculateEigenstrainDeformationGrad()
+ComputeMultipleCrystalPlasticityStressTempl<is_ad>::calculateEigenstrainDeformationGrad()
 {
   _inverse_eigenstrain_deformation_grad.zero();
   _inverse_eigenstrain_deformation_grad.addIa(1.0);
@@ -740,3 +806,6 @@ ComputeMultipleCrystalPlasticityStress::calculateEigenstrainDeformationGrad()
   }
   (*_eigenstrain_deformation_gradient)[_qp] = _inverse_eigenstrain_deformation_grad.inverse();
 }
+
+template class ComputeMultipleCrystalPlasticityStressTempl<false>;
+template class ComputeMultipleCrystalPlasticityStressTempl<true>;

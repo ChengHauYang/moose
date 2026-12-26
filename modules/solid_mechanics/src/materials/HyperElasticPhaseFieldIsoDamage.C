@@ -11,11 +11,13 @@
 #include "libmesh/utility.h"
 
 registerMooseObject("SolidMechanicsApp", HyperElasticPhaseFieldIsoDamage);
+registerMooseObject("SolidMechanicsApp", ADHyperElasticPhaseFieldIsoDamage);
 
+template <bool is_ad>
 InputParameters
-HyperElasticPhaseFieldIsoDamage::validParams()
+HyperElasticPhaseFieldIsoDamageTempl<is_ad>::validParams()
 {
-  InputParameters params = FiniteStrainHyperElasticViscoPlastic::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<bool>("numerical_stiffness", false, "Flag for numerical stiffness");
   params.addParam<Real>("damage_stiffness", 1e-8, "Avoid zero after complete damage");
   params.addParam<Real>("zero_tol", 1e-12, "Tolerance for numerical zero");
@@ -33,36 +35,42 @@ HyperElasticPhaseFieldIsoDamage::validParams()
   return params;
 }
 
-HyperElasticPhaseFieldIsoDamage::HyperElasticPhaseFieldIsoDamage(const InputParameters & parameters)
-  : FiniteStrainHyperElasticViscoPlastic(parameters),
-    _num_stiffness(getParam<bool>("numerical_stiffness")),
-    _kdamage(getParam<Real>("damage_stiffness")),
-    _use_current_hist(getParam<bool>("use_current_history_variable")),
-    _l(getMaterialProperty<Real>("l")),
-    _gc(getMaterialProperty<Real>("gc_prop")),
-    _zero_tol(getParam<Real>("zero_tol")),
-    _zero_pert(getParam<Real>("zero_perturb")),
-    _pert_val(getParam<Real>("perturbation_scale_factor")),
-    _c(coupledValue("c")),
+template <bool is_ad>
+HyperElasticPhaseFieldIsoDamageTempl<is_ad>::HyperElasticPhaseFieldIsoDamageTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _num_stiffness(this->template getParam<bool>("numerical_stiffness")),
+    _kdamage(this->template getParam<Real>("damage_stiffness")),
+    _use_current_hist(this->template getParam<bool>("use_current_history_variable")),
+    _l(this->template getGenericMaterialProperty<Real, is_ad>("l")),
+    _gc(this->template getGenericMaterialProperty<Real, is_ad>("gc_prop")),
+    _zero_tol(this->template getParam<Real>("zero_tol")),
+    _zero_pert(this->template getParam<Real>("zero_perturb")),
+    _pert_val(this->template getParam<Real>("perturbation_scale_factor")),
+    _c(this->template coupledGenericValue<is_ad>("c")),
     _save_state(false),
-    _dstress_dc(
-        declarePropertyDerivative<RankTwoTensor>(_base_name + "stress", coupledName("c", 0))),
+    _dstress_dc(this->template declarePropertyDerivative<RankTwoTensor, is_ad>(
+        _base_name + "stress", this->coupledName("c", 0))),
     _etens(LIBMESH_DIM),
-    _F(declareProperty<Real>(getParam<MaterialPropertyName>("F_name"))),
-    _dFdc(declarePropertyDerivative<Real>(getParam<MaterialPropertyName>("F_name"),
-                                          coupledName("c", 0))),
-    _d2Fdc2(declarePropertyDerivative<Real>(
-        getParam<MaterialPropertyName>("F_name"), coupledName("c", 0), coupledName("c", 0))),
-    _d2Fdcdstrain(declareProperty<RankTwoTensor>("d2Fdcdstrain")),
-    _hist(declareProperty<Real>("hist")),
-    _hist_old(getMaterialPropertyOld<Real>("hist"))
+    _F(this->template declareGenericProperty<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("F_name"))),
+    _dFdc(this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("F_name"), this->coupledName("c", 0))),
+    _d2Fdc2(this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("F_name"),
+        this->coupledName("c", 0),
+        this->coupledName("c", 0))),
+    _d2Fdcdstrain(this->template declareGenericProperty<RankTwoTensor, is_ad>("d2Fdcdstrain")),
+    _hist(this->template declareGenericProperty<Real, is_ad>("hist")),
+    _hist_old(this->template getMaterialPropertyOld<Real>("hist"))
 {
 }
 
+template <bool is_ad>
 void
-HyperElasticPhaseFieldIsoDamage::computePK2StressAndDerivative()
+HyperElasticPhaseFieldIsoDamageTempl<is_ad>::computePK2StressAndDerivative()
 {
-  computeElasticStrain();
+  this->computeElasticStrain();
 
   _save_state = true;
   computeDamageStress();
@@ -87,59 +95,79 @@ HyperElasticPhaseFieldIsoDamage::computePK2StressAndDerivative()
   _dpk2_dfe = _dpk2_dce * _dce_dfe;
 }
 
+template <bool is_ad>
 void
-HyperElasticPhaseFieldIsoDamage::computeDamageStress()
+HyperElasticPhaseFieldIsoDamageTempl<is_ad>::computeDamageStress()
 {
-  Real lambda = _elasticity_tensor[_qp](0, 0, 1, 1);
-  Real mu = _elasticity_tensor[_qp](0, 1, 0, 1);
+  using std::abs;
+  const auto lambda = _elasticity_tensor[_qp](0, 0, 1, 1);
+  const auto mu = _elasticity_tensor[_qp](0, 1, 0, 1);
 
-  Real c = _c[_qp];
-  Real xfac = Utility::pow<2>(1.0 - c) + _kdamage;
+  const auto c = _c[_qp];
+  const auto xfac = Utility::pow<2>(1.0 - c) + _kdamage;
 
-  std::vector<Real> eigval;
-  RankTwoTensor evec;
-  _ee.symmetricEigenvaluesEigenvectors(eigval, evec);
-
-  for (const auto i : make_range(Moose::dim))
-    _etens[i] = RankTwoTensor::selfOuterProduct(evec.column(i));
-
-  Real etr = 0.0;
-  for (const auto i : make_range(Moose::dim))
-    etr += eigval[i];
-
-  Real etrpos = (std::abs(etr) + etr) / 2.0;
-  Real etrneg = (std::abs(etr) - etr) / 2.0;
-
-  RankTwoTensor pk2pos, pk2neg;
-
-  for (const auto i : make_range(Moose::dim))
+  GenericRankTwoTensor<is_ad> pk2pos, pk2neg;
+  GenericReal<is_ad> etrpos, etrneg, pval, nval;
+  if constexpr (is_ad)
   {
-    pk2pos += _etens[i] * (lambda * etrpos + 2.0 * mu * (std::abs(eigval[i]) + eigval[i]) / 2.0);
-    pk2neg += _etens[i] * (lambda * etrneg + 2.0 * mu * (std::abs(eigval[i]) - eigval[i]) / 2.0);
+    std::vector<Real> eigenvalues;
+    RankTwoTensor eigenvectors;
+    const auto projection =
+        MetaPhysicL::raw_value(_ee).positiveProjectionEigenDecomposition(eigenvalues, eigenvectors);
+    const auto positive = projection * _ee;
+    const auto negative = positive - _ee;
+    const auto tr = _ee.trace();
+    etrpos = (abs(tr) + tr) / 2.0;
+    etrneg = etrpos - tr;
+    const auto I = RankTwoTensor::Identity();
+    pk2pos = lambda * etrpos * I + 2.0 * mu * positive;
+    pk2neg = lambda * etrneg * I + 2.0 * mu * negative;
+    pval = positive.doubleContraction(positive);
+    nval = negative.doubleContraction(negative);
   }
-
-  _pk2_tmp = pk2pos * xfac - pk2neg;
-
-  if (_save_state)
+  else
   {
+    std::vector<Real> eigval;
+    RankTwoTensor evec;
+    _ee.symmetricEigenvaluesEigenvectors(eigval, evec);
+
+    for (const auto i : make_range(Moose::dim))
+      _etens[i] = RankTwoTensor::selfOuterProduct(evec.column(i));
+
+    Real etr = 0.0;
+    for (const auto i : make_range(Moose::dim))
+      etr += eigval[i];
+
+    etrpos = (abs(etr) + etr) / 2.0;
+    etrneg = (abs(etr) - etr) / 2.0;
+
+    for (const auto i : make_range(Moose::dim))
+    {
+      pk2pos += _etens[i] * (lambda * etrpos + 2.0 * mu * (abs(eigval[i]) + eigval[i]) / 2.0);
+      pk2neg += _etens[i] * (lambda * etrneg + 2.0 * mu * (abs(eigval[i]) - eigval[i]) / 2.0);
+    }
+
     std::vector<Real> epos(LIBMESH_DIM), eneg(LIBMESH_DIM);
     for (const auto i : make_range(Moose::dim))
     {
-      epos[i] = (std::abs(eigval[i]) + eigval[i]) / 2.0;
-      eneg[i] = (std::abs(eigval[i]) - eigval[i]) / 2.0;
+      epos[i] = (abs(eigval[i]) + eigval[i]) / 2.0;
+      eneg[i] = (abs(eigval[i]) - eigval[i]) / 2.0;
     }
 
     // sum squares of epos and eneg
-    Real pval(0.0), nval(0.0);
+    pval = nval = 0.0;
     for (const auto i : make_range(Moose::dim))
     {
       pval += epos[i] * epos[i];
       nval += eneg[i] * eneg[i];
     }
-
+  }
+  _pk2_tmp = pk2pos * xfac - pk2neg;
+  if (_save_state)
+  {
     // Energy with positive principal strains
-    const Real G0_pos = lambda * etrpos * etrpos / 2.0 + mu * pval;
-    const Real G0_neg = lambda * etrneg * etrneg / 2.0 + mu * nval;
+    const auto G0_pos = lambda * etrpos * etrpos / 2.0 + mu * pval;
+    const auto G0_neg = lambda * etrneg * etrneg / 2.0 + mu * nval;
 
     // Assign history variable and derivative
     if (G0_pos > _hist_old[_qp])
@@ -147,7 +175,7 @@ HyperElasticPhaseFieldIsoDamage::computeDamageStress()
     else
       _hist[_qp] = _hist_old[_qp];
 
-    Real hist_variable = _hist_old[_qp];
+    GenericReal<is_ad> hist_variable = _hist_old[_qp];
     if (_use_current_hist)
       hist_variable = _hist[_qp];
 
@@ -166,17 +194,19 @@ HyperElasticPhaseFieldIsoDamage::computeDamageStress()
   }
 }
 
+template <bool is_ad>
 void
-HyperElasticPhaseFieldIsoDamage::computeNumStiffness()
+HyperElasticPhaseFieldIsoDamageTempl<is_ad>::computeNumStiffness()
 {
-  RankTwoTensor ee_tmp;
+  using std::abs;
+  GenericRankTwoTensor<is_ad> ee_tmp;
 
   for (const auto i : make_range(Moose::dim))
     for (unsigned int j = i; j < LIBMESH_DIM; ++j)
     {
-      Real ee_pert = _zero_pert;
-      if (std::abs(_ee(i, j)) > _zero_tol)
-        ee_pert = _pert_val * std::abs(_ee(i, j));
+      GenericReal<is_ad> ee_pert = _zero_pert;
+      if (abs(_ee(i, j)) > _zero_tol)
+        ee_pert = _pert_val * abs(_ee(i, j));
 
       ee_tmp = _ee;
       _ee(i, j) += ee_pert;
@@ -193,14 +223,15 @@ HyperElasticPhaseFieldIsoDamage::computeNumStiffness()
     }
 }
 
+template <bool is_ad>
 void
-HyperElasticPhaseFieldIsoDamage::computeQpJacobian()
+HyperElasticPhaseFieldIsoDamageTempl<is_ad>::computeQpJacobian()
 {
-  FiniteStrainHyperElasticViscoPlastic::computeQpJacobian();
+  Base::computeQpJacobian();
 
-  RankTwoTensor dG0_dce = _dee_dce.innerProductTranspose(_dG0_dee);
-  RankTwoTensor dG0_dfe = _dce_dfe.innerProductTranspose(dG0_dce);
-  RankTwoTensor dG0_df = _dfe_df.innerProductTranspose(dG0_dfe);
+  const auto dG0_dce = _dee_dce.innerProductTranspose(_dG0_dee);
+  const auto dG0_dfe = _dce_dfe.innerProductTranspose(dG0_dce);
+  const auto dG0_df = _dfe_df.innerProductTranspose(dG0_dfe);
 
   // 2nd derivative wrt c and strain = 0.0 if we used the previous step's history varible
   if (_use_current_hist)
@@ -208,5 +239,8 @@ HyperElasticPhaseFieldIsoDamage::computeQpJacobian()
         -_df_dstretch_inc.innerProductTranspose(dG0_df) * 2.0 * (1.0 - _c[_qp]) * (1 - _kdamage);
 
   usingTensorIndices(i_, j_, k_, l_);
-  _dstress_dc[_qp] = _fe.times<i_, k_, j_, l_>(_fe) * _dpk2_dc;
+  _dstress_dc[_qp] = _fe.template times<i_, k_, j_, l_>(_fe) * _dpk2_dc;
 }
+
+template class HyperElasticPhaseFieldIsoDamageTempl<false>;
+template class HyperElasticPhaseFieldIsoDamageTempl<true>;

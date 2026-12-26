@@ -9,10 +9,11 @@
 
 #include "ComputePFFractureStressBase.h"
 
+template <bool is_ad>
 InputParameters
-ComputePFFractureStressBase::validParams()
+ComputePFFractureStressBaseTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeStressBase::validParams();
+  InputParameters params = Base::validParams();
   params.addRequiredCoupledVar("c", "Name of damage variable");
   params.addParam<bool>(
       "use_current_history_variable", false, "Use the current value of the history variable.");
@@ -35,39 +36,52 @@ ComputePFFractureStressBase::validParams()
   return params;
 }
 
-ComputePFFractureStressBase::ComputePFFractureStressBase(const InputParameters & parameters)
-  : ComputeStressBase(parameters),
+template <bool is_ad>
+ComputePFFractureStressBaseTempl<is_ad>::ComputePFFractureStressBaseTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
     _elasticity_tensor_name(_base_name + "elasticity_tensor"),
-    _elasticity_tensor(getMaterialPropertyByName<RankFourTensor>(_elasticity_tensor_name)),
-    _c(coupledValue("c")),
-    _l(getMaterialProperty<Real>("l")),
-    _gc(getMaterialProperty<Real>("gc_prop")),
-    _pressure(getDefaultMaterialProperty<Real>("fracture_pressure")),
-    _use_current_hist(getParam<bool>("use_current_history_variable")),
-    _use_snes_vi_solver(getParam<bool>("use_snes_vi_solver")),
-    _H(declareProperty<Real>("hist")),
-    _H_old(getMaterialPropertyOld<Real>("hist")),
-    _barrier(getDefaultMaterialProperty<Real>("barrier_energy")),
-    _E(declareProperty<Real>(getParam<MaterialPropertyName>("E_name"))),
-    _dEdc(declarePropertyDerivative<Real>(getParam<MaterialPropertyName>("E_name"),
-                                          coupledName("c", 0))),
-    _d2Ed2c(declarePropertyDerivative<Real>(
-        getParam<MaterialPropertyName>("E_name"), coupledName("c", 0), coupledName("c", 0))),
-    _dstress_dc(
-        declarePropertyDerivative<RankTwoTensor>(_base_name + "stress", coupledName("c", 0))),
-    _d2Fdcdstrain(declareProperty<RankTwoTensor>("d2Fdcdstrain")),
-    _D(getMaterialProperty<Real>("D_name")),
-    _dDdc(getMaterialPropertyDerivative<Real>("D_name", coupledName("c", 0))),
-    _d2Dd2c(
-        getMaterialPropertyDerivative<Real>("D_name", coupledName("c", 0), coupledName("c", 0))),
-    _I(getDefaultMaterialProperty<Real>("I_name")),
-    _dIdc(getMaterialPropertyDerivative<Real>("I_name", coupledName("c", 0))),
-    _d2Id2c(getMaterialPropertyDerivative<Real>("I_name", coupledName("c", 0), coupledName("c", 0)))
+    _elasticity_tensor(this->template getGenericMaterialPropertyByName<RankFourTensor, is_ad>(
+        _elasticity_tensor_name)),
+    _c(this->template coupledGenericValue<is_ad>("c")),
+    _l(this->template getGenericMaterialProperty<Real, is_ad>("l")),
+    _gc(this->template getGenericMaterialProperty<Real, is_ad>("gc_prop")),
+    _pressure(this->template getDefaultMaterialProperty<Real, is_ad>("fracture_pressure")),
+    _use_current_hist(this->template getParam<bool>("use_current_history_variable")),
+    _use_snes_vi_solver(this->template getParam<bool>("use_snes_vi_solver")),
+    _H(this->template declareGenericProperty<Real, is_ad>("hist")),
+    _H_old(this->template getMaterialPropertyOld<Real>("hist")),
+    _barrier(this->template getDefaultMaterialProperty<Real, is_ad>("barrier_energy")),
+    _E(this->template declareGenericProperty<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("E_name"))),
+    _dEdc(this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("E_name"), this->coupledName("c", 0))),
+    _d2Ed2c(this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("E_name"),
+        this->coupledName("c", 0),
+        this->coupledName("c", 0))),
+    _dstress_dc(this->template declarePropertyDerivative<RankTwoTensor, is_ad>(
+        _base_name + "stress", this->coupledName("c", 0))),
+    _d2Fdcdstrain(this->template declareGenericProperty<RankTwoTensor, is_ad>("d2Fdcdstrain")),
+    _D(this->template getGenericMaterialProperty<Real, is_ad>("D_name")),
+    _dDdc(this->template getMaterialPropertyDerivative<Real, is_ad>("D_name",
+                                                                    this->coupledName("c", 0))),
+    _d2Dd2c(this->template getMaterialPropertyDerivative<Real, is_ad>(
+        "D_name", this->coupledName("c", 0), this->coupledName("c", 0))),
+    _I(this->template getDefaultMaterialProperty<Real, is_ad>("I_name")),
+    _dIdc(this->template getMaterialPropertyDerivative<Real, is_ad>("I_name",
+                                                                    this->coupledName("c", 0))),
+    _d2Id2c(this->template getMaterialPropertyDerivative<Real, is_ad>(
+        "I_name", this->coupledName("c", 0), this->coupledName("c", 0)))
 {
 }
 
+template <bool is_ad>
 void
-ComputePFFractureStressBase::initQpStatefulProperties()
+ComputePFFractureStressBaseTempl<is_ad>::initQpStatefulProperties()
 {
   _H[_qp] = 0.0;
 }
+
+template class ComputePFFractureStressBaseTempl<false>;
+template class ComputePFFractureStressBaseTempl<true>;

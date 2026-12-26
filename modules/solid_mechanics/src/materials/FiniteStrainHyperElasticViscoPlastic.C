@@ -11,11 +11,13 @@
 #include "libmesh/utility.h"
 
 registerMooseObject("SolidMechanicsApp", FiniteStrainHyperElasticViscoPlastic);
+registerMooseObject("SolidMechanicsApp", ADFiniteStrainHyperElasticViscoPlastic);
 
+template <bool is_ad>
 InputParameters
-FiniteStrainHyperElasticViscoPlastic::validParams()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeStressBase::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<Real>(
       "resid_abs_tol", 1e-10, "Absolute Tolerance for flow rate residual equation");
   params.addParam<Real>(
@@ -40,37 +42,44 @@ FiniteStrainHyperElasticViscoPlastic::validParams()
   return params;
 }
 
-FiniteStrainHyperElasticViscoPlastic::FiniteStrainHyperElasticViscoPlastic(
+template <bool is_ad>
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::FiniteStrainHyperElasticViscoPlasticTempl(
     const InputParameters & parameters)
-  : ComputeStressBase(parameters),
-    _resid_abs_tol(getParam<Real>("resid_abs_tol")),
-    _resid_rel_tol(getParam<Real>("resid_rel_tol")),
-    _maxiters(getParam<unsigned int>("maxiters")),
-    _max_substep_iter(getParam<unsigned int>("max_substep_iteration")),
-    _flow_rate_uo_names(isParamValid("flow_rate_user_objects")
-                            ? getParam<std::vector<UserObjectName>>("flow_rate_user_objects")
-                            : std::vector<UserObjectName>(0)),
-    _strength_uo_names(isParamValid("strength_user_objects")
-                           ? getParam<std::vector<UserObjectName>>("strength_user_objects")
-                           : std::vector<UserObjectName>(0)),
-    _int_var_uo_names(isParamValid("internal_var_user_objects")
-                          ? getParam<std::vector<UserObjectName>>("internal_var_user_objects")
-                          : std::vector<UserObjectName>(0)),
+  : Base(parameters),
+    _resid_abs_tol(this->template getParam<Real>("resid_abs_tol")),
+    _resid_rel_tol(this->template getParam<Real>("resid_rel_tol")),
+    _maxiters(this->template getParam<unsigned int>("maxiters")),
+    _max_substep_iter(this->template getParam<unsigned int>("max_substep_iteration")),
+    _flow_rate_uo_names(
+        this->isParamValid("flow_rate_user_objects")
+            ? this->template getParam<std::vector<UserObjectName>>("flow_rate_user_objects")
+            : std::vector<UserObjectName>(0)),
+    _strength_uo_names(
+        this->isParamValid("strength_user_objects")
+            ? this->template getParam<std::vector<UserObjectName>>("strength_user_objects")
+            : std::vector<UserObjectName>(0)),
+    _int_var_uo_names(
+        this->isParamValid("internal_var_user_objects")
+            ? this->template getParam<std::vector<UserObjectName>>("internal_var_user_objects")
+            : std::vector<UserObjectName>(0)),
     _int_var_rate_uo_names(
-        isParamValid("internal_var_rate_user_objects")
-            ? getParam<std::vector<UserObjectName>>("internal_var_rate_user_objects")
+        this->isParamValid("internal_var_rate_user_objects")
+            ? this->template getParam<std::vector<UserObjectName>>("internal_var_rate_user_objects")
             : std::vector<UserObjectName>(0)),
     _pk2_prop_name(_base_name + "pk2"),
-    _pk2(declareProperty<RankTwoTensor>(_pk2_prop_name)),
-    _fp(declareProperty<RankTwoTensor>(_base_name + "fp")),
-    _fp_old(getMaterialPropertyOld<RankTwoTensor>(_base_name + "fp")),
-    _ce(declareProperty<RankTwoTensor>(_base_name + "ce")),
+    _pk2(this->template declareGenericProperty<RankTwoTensor, is_ad>(_pk2_prop_name)),
+    _fp(this->template declareGenericProperty<RankTwoTensor, is_ad>(_base_name + "fp")),
+    _fp_old(this->template getMaterialPropertyOld<RankTwoTensor>(_base_name + "fp")),
+    _ce(this->template declareGenericProperty<RankTwoTensor, is_ad>(_base_name + "ce")),
     _elasticity_tensor_name(_base_name + "elasticity_tensor"),
-    _elasticity_tensor(getMaterialPropertyByName<RankFourTensor>(_elasticity_tensor_name)),
-    _deformation_gradient(getMaterialProperty<RankTwoTensor>(_base_name + "deformation_gradient")),
+    _elasticity_tensor(this->template getGenericMaterialPropertyByName<RankFourTensor, is_ad>(
+        _elasticity_tensor_name)),
+    _deformation_gradient(this->template getGenericMaterialProperty<RankTwoTensor, is_ad>(
+        _base_name + "deformation_gradient")),
     _deformation_gradient_old(
-        getMaterialPropertyOld<RankTwoTensor>(_base_name + "deformation_gradient")),
-    _rotation_increment(getMaterialProperty<RankTwoTensor>(_base_name + "rotation_increment"))
+        this->template getMaterialPropertyOld<RankTwoTensor>(_base_name + "deformation_gradient")),
+    _rotation_increment(this->template getGenericMaterialProperty<RankTwoTensor, is_ad>(
+        _base_name + "rotation_increment"))
 {
   initUOVariables();
 
@@ -83,18 +92,19 @@ FiniteStrainHyperElasticViscoPlastic::FiniteStrainHyperElasticViscoPlastic(
   _flow_dirn.resize(_num_flow_rate_uos);
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::initUOVariables()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initUOVariables()
 {
   initNumUserObjects(_flow_rate_uo_names, _num_flow_rate_uos);
   initNumUserObjects(_strength_uo_names, _num_strength_uos);
   initNumUserObjects(_int_var_uo_names, _num_int_var_uos);
   initNumUserObjects(_int_var_rate_uo_names, _num_int_var_rate_uos);
 
-  initProp(_flow_rate_uo_names, _num_flow_rate_uos, _flow_rate_prop);
-  initProp(_strength_uo_names, _num_strength_uos, _strength_prop);
-  initProp(_int_var_uo_names, _num_int_var_uos, _int_var_stateful_prop);
-  initProp(_int_var_rate_uo_names, _num_int_var_rate_uos, _int_var_rate_prop);
+  initProp<Real>(_flow_rate_uo_names, _num_flow_rate_uos, _flow_rate_prop);
+  initProp<Real>(_strength_uo_names, _num_strength_uos, _strength_prop);
+  initProp<Real>(_int_var_uo_names, _num_int_var_uos, _int_var_stateful_prop);
+  initProp<Real>(_int_var_rate_uo_names, _num_int_var_rate_uos, _int_var_rate_prop);
 
   initPropOld(_int_var_uo_names, _num_int_var_uos, _int_var_stateful_prop_old);
 
@@ -103,44 +113,49 @@ FiniteStrainHyperElasticViscoPlastic::initUOVariables()
   initUserObjects(_int_var_uo_names, _num_int_var_uos, _int_var_uo);
   initUserObjects(_int_var_rate_uo_names, _num_int_var_rate_uos, _int_var_rate_uo);
 
+  _substep_state.resize(_num_int_var_uos);
   _int_var_old.resize(_num_int_var_uos, 0.0);
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::initNumUserObjects(
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initNumUserObjects(
     const std::vector<UserObjectName> & uo_names, unsigned int & uo_num)
 {
   uo_num = uo_names.size();
 }
 
+template <bool is_ad>
 template <typename T>
 void
-FiniteStrainHyperElasticViscoPlastic::initProp(const std::vector<UserObjectName> & uo_names,
-                                               unsigned int uo_num,
-                                               std::vector<MaterialProperty<T> *> & uo_prop)
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initProp(
+    const std::vector<UserObjectName> & uo_names,
+    unsigned int uo_num,
+    std::vector<GenericMaterialProperty<T, is_ad> *> & uo_prop)
 {
   uo_prop.resize(uo_num);
   for (unsigned int i = 0; i < uo_num; ++i)
-    uo_prop[i] = &declareProperty<T>(uo_names[i]);
+    uo_prop[i] = &this->template declareGenericProperty<T, is_ad>(uo_names[i]);
 }
 
+template <bool is_ad>
 template <typename T>
 void
-FiniteStrainHyperElasticViscoPlastic::initPropOld(
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initPropOld(
     const std::vector<UserObjectName> & uo_names,
     unsigned int uo_num,
     std::vector<const MaterialProperty<T> *> & uo_prop_old)
 {
   uo_prop_old.resize(uo_num);
   for (unsigned int i = 0; i < uo_num; ++i)
-    uo_prop_old[i] = &getMaterialPropertyOld<T>(uo_names[i]);
+    uo_prop_old[i] = &this->template getMaterialPropertyOld<T>(uo_names[i]);
 }
 
+template <bool is_ad>
 template <typename T>
 void
-FiniteStrainHyperElasticViscoPlastic::initUserObjects(const std::vector<UserObjectName> & uo_names,
-                                                      unsigned int uo_num,
-                                                      std::vector<const T *> & uo)
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initUserObjects(
+    const std::vector<UserObjectName> & uo_names, unsigned int uo_num, std::vector<const T *> & uo)
 {
   uo.resize(uo_num);
 
@@ -148,11 +163,12 @@ FiniteStrainHyperElasticViscoPlastic::initUserObjects(const std::vector<UserObje
     mooseError("Specify atleast one user object of type", typeid(T).name());
 
   for (unsigned int i = 0; i < uo_num; ++i)
-    uo[i] = &getUserObjectByName<T>(uo_names[i]);
+    uo[i] = &this->template getUserObjectByName<T>(uo_names[i]);
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::initJacobianVariables()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initJacobianVariables()
 {
   _dintvarrate_dflowrate.resize(_num_flow_rate_uos);
   for (unsigned int i = 0; i < _num_flow_rate_uos; ++i)
@@ -179,8 +195,9 @@ FiniteStrainHyperElasticViscoPlastic::initJacobianVariables()
   computeDeeDce();
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::initQpStatefulProperties()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::initQpStatefulProperties()
 {
   _stress[_qp].zero();
   _ce[_qp].zero();
@@ -204,11 +221,13 @@ FiniteStrainHyperElasticViscoPlastic::initQpStatefulProperties()
     (*_int_var_rate_prop[i])[_qp] = 0.0;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeQpStress()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeQpStress()
 {
   bool converge;
-  RankTwoTensor delta_dfgrd = _deformation_gradient[_qp] - _deformation_gradient_old[_qp];
+  GenericRankTwoTensor<is_ad> delta_dfgrd =
+      _deformation_gradient[_qp] - _deformation_gradient_old[_qp];
   unsigned int num_substep = 1;
   unsigned int substep_iter = 1;
 
@@ -245,28 +264,35 @@ FiniteStrainHyperElasticViscoPlastic::computeQpStress()
   postSolveQp();
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::saveOldState()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::saveOldState()
 {
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
     _int_var_old[i] = (*_int_var_stateful_prop_old[i])[_qp];
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::preSolveQp()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::preSolveQp()
 {
   _fp_tmp_old_inv = _fp_old[_qp].inverse();
 
   // TODO: remove this nasty const_cast if you can figure out how
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
-    (*_int_var_stateful_prop[i])[_qp] =
-        const_cast<MaterialProperty<Real> &>(*_int_var_stateful_prop_old[i])[_qp] = _int_var_old[i];
+  {
+    _substep_state[i] = _int_var_old[i];
+    (*_int_var_stateful_prop[i])[_qp] = _int_var_old[i];
+    if constexpr (!is_ad)
+      const_cast<MaterialProperty<Real> &>(*_int_var_stateful_prop_old[i])[_qp] = _int_var_old[i];
+  }
 
   _dpk2_dce = _elasticity_tensor[_qp] * _dee_dce;
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::solveQp()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::solveQp()
 {
   preSolveFlowrate();
   if (!solveFlowrate())
@@ -276,10 +302,12 @@ FiniteStrainHyperElasticViscoPlastic::solveQp()
   return true;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::postSolveQp()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::postSolveQp()
 {
-  recoverOldState();
+  if constexpr (!is_ad)
+    recoverOldState();
 
   _stress[_qp] = _fe * _pk2[_qp] * _fe.transpose() / _fe.det();
   _fp[_qp] = _fp_tmp_inv.inverse();
@@ -287,16 +315,18 @@ FiniteStrainHyperElasticViscoPlastic::postSolveQp()
   computeQpJacobian();
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::recoverOldState()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::recoverOldState()
 {
   // TODO: remove this nasty const_cast if you can figure out how
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
     const_cast<MaterialProperty<Real> &>(*_int_var_stateful_prop_old[i])[_qp] = _int_var_old[i];
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::preSolveFlowrate()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::preSolveFlowrate()
 {
   for (unsigned int i = 0; i < _num_flow_rate_uos; ++i)
   {
@@ -305,14 +335,15 @@ FiniteStrainHyperElasticViscoPlastic::preSolveFlowrate()
   }
 
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
-    (*_int_var_stateful_prop[i])[_qp] = (*_int_var_stateful_prop_old[i])[_qp];
+    (*_int_var_stateful_prop[i])[_qp] = _substep_state[i];
 
   _fp_tmp_inv = _fp_tmp_old_inv;
   _fe = _dfgrd_tmp * _fp_tmp_inv;
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::solveFlowrate()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::solveFlowrate()
 {
   Real resid0, rnorm;
   unsigned int iter = 0;
@@ -358,19 +389,24 @@ FiniteStrainHyperElasticViscoPlastic::solveFlowrate()
   return true;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::postSolveFlowrate()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::postSolveFlowrate()
 {
   _fp_tmp_old_inv = _fp_tmp_inv;
 
   // TODO: remove this nasty const_cast if you can figure out how
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
-    const_cast<MaterialProperty<Real> &>(*_int_var_stateful_prop_old[i])[_qp] =
-        (*_int_var_stateful_prop[i])[_qp];
+  {
+    _substep_state[i] = (*_int_var_stateful_prop[i])[_qp];
+    if constexpr (!is_ad)
+      const_cast<MaterialProperty<Real> &>(*_int_var_stateful_prop_old[i])[_qp] = _substep_state[i];
+  }
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::computeFlowRateResidual()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeFlowRateResidual()
 {
   if (!computeIntVarRates())
     return false;
@@ -395,8 +431,9 @@ FiniteStrainHyperElasticViscoPlastic::computeFlowRateResidual()
   return true;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeFlowRateJacobian()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeFlowRateJacobian()
 {
   computeIntVarRateDerivatives();
   computeIntVarDerivatives();
@@ -417,7 +454,7 @@ FiniteStrainHyperElasticViscoPlastic::computeFlowRateJacobian()
     _dpk2_dflowrate[i] = _dpk2_dfpinv * _dfpinv_dflowrate[i];
   }
 
-  DenseMatrix<Real> dflowrate_dflowrate;
+  DenseMatrix<GenericReal<is_ad>> dflowrate_dflowrate;
   dflowrate_dflowrate = _dflowrate_dstrength;
   dflowrate_dflowrate.right_multiply(_dstrength_dintvar);
   dflowrate_dflowrate.right_multiply(_dintvar_dflowrate);
@@ -433,8 +470,9 @@ FiniteStrainHyperElasticViscoPlastic::computeFlowRateJacobian()
     }
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::computeFlowDirection()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeFlowDirection()
 {
   for (unsigned i = 0; i < _num_flow_rate_uos; ++i)
   {
@@ -444,10 +482,11 @@ FiniteStrainHyperElasticViscoPlastic::computeFlowDirection()
   return true;
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::computeFlowRateFunction()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeFlowRateFunction()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
   for (unsigned i = 0; i < _num_flow_rate_uos; ++i)
   {
     if (_flow_rate_uo[i]->computeValue(_qp, val))
@@ -458,8 +497,9 @@ FiniteStrainHyperElasticViscoPlastic::computeFlowRateFunction()
   return true;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computePK2StressAndDerivative()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computePK2StressAndDerivative()
 {
   computeElasticStrain();
   _pk2[_qp] = _elasticity_tensor[_qp] * _ee;
@@ -476,15 +516,17 @@ FiniteStrainHyperElasticViscoPlastic::computePK2StressAndDerivative()
   _dpk2_dfe = _dpk2_dce * _dce_dfe;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeElasticStrain()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeElasticStrain()
 {
   RankTwoTensor iden(RankTwoTensor::initIdentity);
   _ee = 0.5 * (_ce[_qp] - iden);
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeDeeDce()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeDeeDce()
 {
   _dee_dce.zero();
 
@@ -493,28 +535,32 @@ FiniteStrainHyperElasticViscoPlastic::computeDeeDce()
       _dee_dce(i, j, i, j) = 0.5;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeElasticRightCauchyGreenTensor()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeElasticRightCauchyGreenTensor()
 {
   _ce[_qp] = _fe.transpose() * _fe;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeElasticPlasticDeformGrad()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeElasticPlasticDeformGrad()
 {
+  using std::pow;
   RankTwoTensor iden(RankTwoTensor::initIdentity);
 
-  RankTwoTensor val;
+  GenericRankTwoTensor<is_ad> val;
   for (unsigned int i = 0; i < _num_flow_rate_uos; ++i)
     val += _flow_rate(i) * _flow_dirn[i] * _dt_substep;
 
   _fp_tmp_inv = _fp_tmp_old_inv * (iden - val);
-  _fp_tmp_inv = std::pow(_fp_tmp_inv.det(), -1.0 / 3.0) * _fp_tmp_inv;
+  _fp_tmp_inv = pow(_fp_tmp_inv.det(), -1.0 / 3.0) * _fp_tmp_inv;
   _fe = _dfgrd_tmp * _fp_tmp_inv;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeDpk2Dfpinv()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeDpk2Dfpinv()
 {
   for (const auto i : make_range(Moose::dim))
     for (const auto j : make_range(Moose::dim))
@@ -524,17 +570,21 @@ FiniteStrainHyperElasticViscoPlastic::computeDpk2Dfpinv()
   _dpk2_dfpinv = _dpk2_dce * _dce_dfe * _dfe_dfpinv;
 }
 
+template <bool is_ad>
 Real
-FiniteStrainHyperElasticViscoPlastic::computeNorm(const std::vector<Real> & var)
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeNorm(
+    const std::vector<GenericReal<is_ad>> & var)
 {
+  using std::sqrt;
   Real val = 0.0;
   for (unsigned int i = 0; i < var.size(); ++i)
-    val += Utility::pow<2>(var[i]);
-  return std::sqrt(val);
+    val += Utility::pow<2>(MetaPhysicL::raw_value(var[i]));
+  return sqrt(val);
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::updateFlowRate()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::updateFlowRate()
 {
   _jac.lu_solve(_resid, _dflow_rate);
   _flow_rate -= _dflow_rate;
@@ -543,11 +593,12 @@ FiniteStrainHyperElasticViscoPlastic::updateFlowRate()
     (*_flow_rate_prop[i])[_qp] = _flow_rate(i);
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeQpJacobian()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeQpJacobian()
 {
   usingTensorIndices(i_, j_, k_, l_);
-  _tan_mod = _fe.times<i_, k_, j_, l_>(_fe) * _dpk2_dfe;
+  _tan_mod = _fe.template times<i_, k_, j_, l_>(_fe) * _dpk2_dfe;
   _pk2_fet = _pk2[_qp] * _fe.transpose();
   _fe_pk2 = _fe * _pk2[_qp];
 
@@ -573,13 +624,15 @@ FiniteStrainHyperElasticViscoPlastic::computeQpJacobian()
           _df_dstretch_inc(i, j, k, l) =
               _rotation_increment[_qp](i, k) * _deformation_gradient_old[_qp](l, j);
 
-  _Jacobian_mult[_qp] = _tan_mod * _dfe_df * _df_dstretch_inc;
+  if constexpr (!is_ad)
+    this->_Jacobian_mult[_qp] = _tan_mod * _dfe_df * _df_dstretch_inc;
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::computeIntVarRates()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeIntVarRates()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
   for (unsigned int i = 0; i < _num_int_var_rate_uos; ++i)
   {
     if (_int_var_rate_uo[i]->computeValue(_qp, val))
@@ -590,13 +643,15 @@ FiniteStrainHyperElasticViscoPlastic::computeIntVarRates()
   return true;
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::computeIntVar()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeIntVar()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
   {
-    if (_int_var_uo[i]->computeValue(_qp, _dt_substep, val))
+    if (is_ad ? _int_var_uo[i]->computeSubstepValue(_qp, _dt_substep, _substep_state[i], val)
+              : _int_var_uo[i]->computeValue(_qp, _dt_substep, val))
       (*_int_var_stateful_prop[i])[_qp] = val;
     else
       return false;
@@ -604,10 +659,11 @@ FiniteStrainHyperElasticViscoPlastic::computeIntVar()
   return true;
 }
 
+template <bool is_ad>
 bool
-FiniteStrainHyperElasticViscoPlastic::computeStrength()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeStrength()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
   for (unsigned int i = 0; i < _num_strength_uos; ++i)
   {
     if (_strength_uo[i]->computeValue(_qp, val))
@@ -618,10 +674,11 @@ FiniteStrainHyperElasticViscoPlastic::computeStrength()
   return true;
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeIntVarRateDerivatives()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeIntVarRateDerivatives()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
 
   for (unsigned int i = 0; i < _num_int_var_rate_uos; ++i)
     for (unsigned int j = 0; j < _num_flow_rate_uos; ++j)
@@ -631,10 +688,11 @@ FiniteStrainHyperElasticViscoPlastic::computeIntVarRateDerivatives()
     }
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeIntVarDerivatives()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeIntVarDerivatives()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
 
   for (unsigned int i = 0; i < _num_int_var_uos; ++i)
     for (unsigned int j = 0; j < _num_int_var_rate_uos; ++j)
@@ -666,10 +724,11 @@ FiniteStrainHyperElasticViscoPlastic::computeIntVarDerivatives()
   }
 }
 
+template <bool is_ad>
 void
-FiniteStrainHyperElasticViscoPlastic::computeStrengthDerivatives()
+FiniteStrainHyperElasticViscoPlasticTempl<is_ad>::computeStrengthDerivatives()
 {
-  Real val = 0;
+  GenericReal<is_ad> val = 0;
 
   for (unsigned int i = 0; i < _num_strength_uos; ++i)
     for (unsigned int j = 0; j < _num_int_var_uos; ++j)
@@ -678,3 +737,6 @@ FiniteStrainHyperElasticViscoPlastic::computeStrengthDerivatives()
       _dstrength_dintvar(i, j) = val;
     }
 }
+
+template class FiniteStrainHyperElasticViscoPlasticTempl<false>;
+template class FiniteStrainHyperElasticViscoPlasticTempl<true>;

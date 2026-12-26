@@ -10,35 +10,40 @@
 #include "HEVPLinearHardening.h"
 
 registerMooseObject("SolidMechanicsApp", HEVPLinearHardening);
+registerMooseObject("SolidMechanicsApp", ADHEVPLinearHardening);
 
+template <bool is_ad>
 InputParameters
-HEVPLinearHardening::validParams()
+HEVPLinearHardeningTempl<is_ad>::validParams()
 {
-  InputParameters params = HEVPStrengthUOBase::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<Real>("yield_stress", "Yield strength");
   params.addParam<Real>("slope", "Linear hardening slope");
   params.addClassDescription("User Object for linear hardening");
   return params;
 }
 
-HEVPLinearHardening::HEVPLinearHardening(const InputParameters & parameters)
-  : HEVPStrengthUOBase(parameters),
-    _sig0(getParam<Real>("yield_stress")),
-    _slope(getParam<Real>("slope"))
+template <bool is_ad>
+HEVPLinearHardeningTempl<is_ad>::HEVPLinearHardeningTempl(const InputParameters & parameters)
+  : Base(parameters),
+    _sig0(this->template getParam<Real>("yield_stress")),
+    _slope(this->template getParam<Real>("slope"))
 {
 }
 
+template <bool is_ad>
 bool
-HEVPLinearHardening::computeValue(unsigned int qp, Real & val) const
+HEVPLinearHardeningTempl<is_ad>::computeValue(unsigned int qp, GenericReal<is_ad> & val) const
 {
   val = _sig0 + _slope * _intvar[qp];
   return true;
 }
 
+template <bool is_ad>
 bool
-HEVPLinearHardening::computeDerivative(unsigned int /*qp*/,
-                                       const std::string & coupled_var_name,
-                                       Real & val) const
+HEVPLinearHardeningTempl<is_ad>::computeDerivative(unsigned int /*qp*/,
+                                                   const std::string & coupled_var_name,
+                                                   GenericReal<is_ad> & val) const
 {
   val = 0;
 
@@ -47,3 +52,6 @@ HEVPLinearHardening::computeDerivative(unsigned int /*qp*/,
 
   return true;
 }
+
+template class HEVPLinearHardeningTempl<false>;
+template class HEVPLinearHardeningTempl<true>;

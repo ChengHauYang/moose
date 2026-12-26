@@ -11,20 +11,23 @@
 
 #include "LinearElasticTruss.h"
 
-class PlasticTruss : public LinearElasticTruss
+template <bool is_ad>
+class PlasticTrussTempl : public LinearElasticTrussTempl<is_ad>
 {
+  using Base = LinearElasticTrussTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  PlasticTruss(const InputParameters & parameters);
+  PlasticTrussTempl(const InputParameters & parameters);
 
 protected:
-  virtual void computeQpStrain();
-  virtual void computeQpStress();
-  virtual void initQpStatefulProperties();
+  virtual void computeQpStrain() override;
+  virtual void computeQpStress() override;
+  virtual void initQpStatefulProperties() override;
 
-  virtual Real computeHardeningValue(Real scalar);
-  virtual Real computeHardeningDerivative(Real scalar);
+  virtual GenericReal<is_ad> computeHardeningValue(GenericReal<is_ad> scalar);
+  virtual Real computeHardeningDerivative(GenericReal<is_ad> scalar);
 
   //  yield stress and hardening property input
   Real _yield_stress;
@@ -36,13 +39,25 @@ protected:
   Real _relative_tolerance;
 
   const MaterialProperty<Real> & _total_stretch_old;
-  MaterialProperty<Real> & _plastic_strain;
+  GenericMaterialProperty<Real, is_ad> & _plastic_strain;
   const MaterialProperty<Real> & _plastic_strain_old;
   const MaterialProperty<Real> & _stress_old;
 
-  MaterialProperty<Real> & _hardening_variable;
+  GenericMaterialProperty<Real, is_ad> & _hardening_variable;
   const MaterialProperty<Real> & _hardening_variable_old;
 
   /// maximum no. of iterations
   const unsigned int _max_its;
+
+  using Base::_axial_stress;
+  using Base::_base_name;
+  using Base::_current_length;
+  using Base::_elastic_stretch;
+  using Base::_origin_length;
+  using Base::_qp;
+  using Base::_total_stretch;
+  using Base::_youngs_modulus;
 };
+
+using PlasticTruss = PlasticTrussTempl<false>;
+using ADPlasticTruss = PlasticTrussTempl<true>;

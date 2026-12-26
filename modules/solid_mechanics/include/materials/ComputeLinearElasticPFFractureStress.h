@@ -18,13 +18,16 @@
  * This class computes the stress and energy contribution for the
  * small strain Linear Elastic formulation of phase field fracture
  */
-class ComputeLinearElasticPFFractureStress : public ComputePFFractureStressBase,
-                                             public GuaranteeConsumer
+template <bool is_ad>
+class ComputeLinearElasticPFFractureStressTempl : public ComputePFFractureStressBaseTempl<is_ad>,
+                                                  public GuaranteeConsumer
 {
+  using Base = ComputePFFractureStressBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  ComputeLinearElasticPFFractureStress(const InputParameters & parameters);
+  ComputeLinearElasticPFFractureStressTempl(const InputParameters & parameters);
 
   void initialSetup() override;
 
@@ -36,21 +39,21 @@ protected:
    * @param F_pos tensile part of total elastic energy
    * @param F_neg compressive part of total elastic energy
    */
-  void computeStrainSpectral(Real & F_pos, Real & F_neg);
+  void computeStrainSpectral(GenericReal<is_ad> & F_pos, GenericReal<is_ad> & F_neg);
 
   /**
    * Method to split elastic energy based on strain volumetric/deviatoric decomposition
    * @param F_pos tensile part of total elastic energy
    * @param F_neg compressive part of total elastic energy
    */
-  void computeStrainVolDev(Real & F_pos, Real & F_neg);
+  void computeStrainVolDev(GenericReal<is_ad> & F_pos, GenericReal<is_ad> & F_neg);
 
   /**
    * Method to split elastic energy based on stress spectral decomposition
    * @param F_pos tensile part of total elastic energy
    * @param F_neg compressive part of total elastic energy
    */
-  void computeStressSpectral(Real & F_pos, Real & F_neg);
+  void computeStressSpectral(GenericReal<is_ad> & F_pos, GenericReal<is_ad> & F_neg);
 
   /// Decomposittion type
   enum class Decomposition_type
@@ -60,4 +63,30 @@ protected:
     stress_spectral,
     none
   } _decomposition_type;
+
+  using Base::_barrier;
+  using Base::_D;
+  using Base::_d2Dd2c;
+  using Base::_d2Ed2c;
+  using Base::_d2Fdcdstrain;
+  using Base::_d2Id2c;
+  using Base::_dDdc;
+  using Base::_dEdc;
+  using Base::_dIdc;
+  using Base::_dstress_dc;
+  using Base::_E;
+  using Base::_elasticity_tensor;
+  using Base::_elasticity_tensor_name;
+  using Base::_H;
+  using Base::_H_old;
+  using Base::_I;
+  using Base::_mechanical_strain;
+  using Base::_pressure;
+  using Base::_qp;
+  using Base::_stress;
+  using Base::_use_current_hist;
+  using Base::_use_snes_vi_solver;
 };
+
+using ComputeLinearElasticPFFractureStress = ComputeLinearElasticPFFractureStressTempl<false>;
+using ADComputeLinearElasticPFFractureStress = ComputeLinearElasticPFFractureStressTempl<true>;

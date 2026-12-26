@@ -10,9 +10,11 @@
 #include "ComputeVolumetricDeformGrad.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeVolumetricDeformGrad);
+registerMooseObject("SolidMechanicsApp", ADComputeVolumetricDeformGrad);
 
+template <bool is_ad>
 InputParameters
-ComputeVolumetricDeformGrad::validParams()
+ComputeVolumetricDeformGradTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription(
@@ -26,32 +28,41 @@ ComputeVolumetricDeformGrad::validParams()
   return params;
 }
 
-ComputeVolumetricDeformGrad::ComputeVolumetricDeformGrad(const InputParameters & parameters)
+template <bool is_ad>
+ComputeVolumetricDeformGradTempl<is_ad>::ComputeVolumetricDeformGradTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _pre_deform_grad(getMaterialProperty<RankTwoTensor>("pre_deform_grad_name")),
-    _volumetric_deform_grad(declareProperty<RankTwoTensor>(
-        getParam<MaterialPropertyName>("volumetric_deform_grad_name"))),
-    _post_deform_grad(
-        declareProperty<RankTwoTensor>(getParam<MaterialPropertyName>("post_deform_grad_name")))
+    _pre_deform_grad(
+        this->template getGenericMaterialProperty<RankTwoTensor, is_ad>("pre_deform_grad_name")),
+    _volumetric_deform_grad(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("volumetric_deform_grad_name"))),
+    _post_deform_grad(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("post_deform_grad_name")))
 {
 }
 
+template <bool is_ad>
 void
-ComputeVolumetricDeformGrad::initQpStatefulProperties()
+ComputeVolumetricDeformGradTempl<is_ad>::initQpStatefulProperties()
 {
   _post_deform_grad[_qp].setToIdentity();
   _volumetric_deform_grad[_qp].setToIdentity();
 }
 
+template <bool is_ad>
 void
-ComputeVolumetricDeformGrad::computeQpProperties()
+ComputeVolumetricDeformGradTempl<is_ad>::computeQpProperties()
 {
   createVolumetricDeformGrad();
   _post_deform_grad[_qp] = _volumetric_deform_grad[_qp].inverse() * _pre_deform_grad[_qp];
 }
 
+template <bool is_ad>
 void
-ComputeVolumetricDeformGrad::createVolumetricDeformGrad()
+ComputeVolumetricDeformGradTempl<is_ad>::createVolumetricDeformGrad()
 {
   _volumetric_deform_grad[_qp].setToIdentity();
 }
+
+template class ComputeVolumetricDeformGradTempl<false>;
+template class ComputeVolumetricDeformGradTempl<true>;

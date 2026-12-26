@@ -11,11 +11,13 @@
 #include "libmesh/int_range.h"
 
 registerMooseObject("SolidMechanicsApp", CrystalPlasticityHCPDislocationSlipBeyerleinUpdate);
+registerMooseObject("SolidMechanicsApp", ADCrystalPlasticityHCPDislocationSlipBeyerleinUpdate);
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::validParams()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::validParams()
 {
-  InputParameters params = CrystalPlasticityStressUpdateBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Two-term dislocation slip model for hexagonal close packed crystals "
                              "from Beyerline and Tome");
 
@@ -126,59 +128,67 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::validParams()
   return params;
 }
 
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::
-    CrystalPlasticityHCPDislocationSlipBeyerleinUpdate(const InputParameters & parameters)
-  : CrystalPlasticityStressUpdateBase(parameters),
+template <bool is_ad>
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::
+    CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl(const InputParameters & parameters)
+  : Base(parameters),
 
-    _temperature(coupledValue("temperature")),
-    _forest_dislocation_density(
-        declareProperty<std::vector<Real>>(_base_name + "forest_dislocation_density")),
-    _forest_dislocation_density_old(
-        getMaterialPropertyOld<std::vector<Real>>(_base_name + "forest_dislocation_density")),
-    _forest_dislocation_increment(
-        declareProperty<std::vector<Real>>(_base_name + "forest_dislocation_increment")),
+    _temperature(this->template coupledGenericValue<is_ad>("temperature")),
+    _forest_dislocation_density(this->template declareGenericProperty<std::vector<Real>, is_ad>(
+        _base_name + "forest_dislocation_density")),
+    _forest_dislocation_density_old(this->template getMaterialPropertyOld<std::vector<Real>>(
+        _base_name + "forest_dislocation_density")),
+    _forest_dislocation_increment(this->template declareGenericProperty<std::vector<Real>, is_ad>(
+        _base_name + "forest_dislocation_increment")),
     _forest_dislocations_removed_increment(
-        declareProperty<std::vector<Real>>(_base_name + "_forest_dislocations_removed_increment")),
-    _initial_forest_dislocation_density(getParam<Real>("initial_forest_dislocation_density")),
-    _total_substructure_density(declareProperty<Real>(_base_name + "total_substructure_density")),
+        this->template declareGenericProperty<std::vector<Real>, is_ad>(
+            _base_name + "_forest_dislocations_removed_increment")),
+    _initial_forest_dislocation_density(
+        this->template getParam<Real>("initial_forest_dislocation_density")),
+    _total_substructure_density(this->template declareGenericProperty<Real, is_ad>(
+        _base_name + "total_substructure_density")),
     _total_substructure_density_old(
-        getMaterialPropertyOld<Real>(_base_name + "total_substructure_density")),
-    _total_substructure_density_increment(
-        declareProperty<Real>(_base_name + "total_substructure_increment")),
-    _initial_substructure_density(getParam<Real>("initial_substructure_density")),
+        this->template getMaterialPropertyOld<Real>(_base_name + "total_substructure_density")),
+    _total_substructure_density_increment(this->template declareGenericProperty<Real, is_ad>(
+        _base_name + "total_substructure_increment")),
+    _initial_substructure_density(this->template getParam<Real>("initial_substructure_density")),
 
-    _slip_system_modes(getParam<unsigned int>("slip_system_modes")),
+    _slip_system_modes(this->template getParam<unsigned int>("slip_system_modes")),
     _number_slip_systems_per_mode(
-        getParam<std::vector<unsigned int>>("number_slip_systems_per_mode")),
-    _lattice_friction(getParam<std::vector<Real>>("lattice_friction_per_mode")),
+        this->template getParam<std::vector<unsigned int>>("number_slip_systems_per_mode")),
+    _lattice_friction(this->template getParam<std::vector<Real>>("lattice_friction_per_mode")),
 
-    _reference_strain_rate(getParam<Real>("gamma_o")),
-    _rate_sensitivity_exponent(getParam<Real>("strain_rate_sensitivity_exponent")),
+    _reference_strain_rate(this->template getParam<Real>("gamma_o")),
+    _rate_sensitivity_exponent(this->template getParam<Real>("strain_rate_sensitivity_exponent")),
 
-    _burgers_vector(getParam<std::vector<Real>>("burgers_vector_per_mode")),
+    _burgers_vector(this->template getParam<std::vector<Real>>("burgers_vector_per_mode")),
     _slip_generation_coefficient(
-        getParam<std::vector<Real>>("slip_generation_coefficient_per_mode")),
+        this->template getParam<std::vector<Real>>("slip_generation_coefficient_per_mode")),
     _slip_activation_energy(
-        getParam<std::vector<Real>>("normalized_slip_activiation_energy_per_mode")),
+        this->template getParam<std::vector<Real>>("normalized_slip_activiation_energy_per_mode")),
     _proportionality_factor(
-        getParam<std::vector<Real>>("slip_energy_proportionality_factor_per_mode")),
-    _forest_interaction_coefficient(getParam<Real>("forest_interaction_parameter")),
-    _boltzman_constant(getParam<Real>("Boltzman_constant")),
-    _macro_applied_strain_rate(getParam<Real>("applied_strain_rate")),
-    _macro_reference_strain_rate(getParam<Real>("reference_macroscopic_strain_rate")),
+        this->template getParam<std::vector<Real>>("slip_energy_proportionality_factor_per_mode")),
+    _forest_interaction_coefficient(this->template getParam<Real>("forest_interaction_parameter")),
+    _boltzman_constant(this->template getParam<Real>("Boltzman_constant")),
+    _macro_applied_strain_rate(this->template getParam<Real>("applied_strain_rate")),
+    _macro_reference_strain_rate(
+        this->template getParam<Real>("reference_macroscopic_strain_rate")),
 
-    _shear_modulus(getParam<std::vector<Real>>("effective_shear_modulus_per_mode")),
+    _shear_modulus(this->template getParam<std::vector<Real>>("effective_shear_modulus_per_mode")),
     _substructure_rate_coefficient(
-        getParam<std::vector<Real>>("substructure_rate_coefficient_per_mode")),
-    _substructure_hardening_coefficient(getParam<Real>("substructure_hardening_coefficient")),
-    _hallpetch_like_coefficient(getParam<std::vector<Real>>("Hall_Petch_like_constant_per_mode")),
-    _grain_size(getParam<Real>("grain_size")),
+        this->template getParam<std::vector<Real>>("substructure_rate_coefficient_per_mode")),
+    _substructure_hardening_coefficient(
+        this->template getParam<Real>("substructure_hardening_coefficient")),
+    _hallpetch_like_coefficient(
+        this->template getParam<std::vector<Real>>("Hall_Petch_like_constant_per_mode")),
+    _grain_size(this->template getParam<Real>("grain_size")),
 
     // Twinning contributions, if used
     _include_twinning_in_Lp(parameters.isParamValid("total_twin_volume_fraction")),
-    _twin_volume_fraction_total(_include_twinning_in_Lp
-                                    ? &getMaterialPropertyOld<Real>("total_twin_volume_fraction")
-                                    : nullptr)
+    _twin_volume_fraction_total(
+        _include_twinning_in_Lp
+            ? &this->template getMaterialPropertyOld<Real>("total_twin_volume_fraction")
+            : nullptr)
 {
   // resize local caching vectors used for substepping
   _previous_substep_slip_resistance.resize(_number_slip_systems);
@@ -188,71 +198,82 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::
 
   // check that the number of slip systems is equal to the sum of the types of slip system
   if (_number_slip_systems_per_mode.size() != _slip_system_modes)
-    paramError("number_slip_systems_per_mode",
-               "The size the number of slip systems per mode is not equal to the number of slip "
-               "system types.");
+    this->paramError(
+        "number_slip_systems_per_mode",
+        "The size the number of slip systems per mode is not equal to the number of slip "
+        "system types.");
 
   // Check that the number of slip mode dependent parameters is given matches the number of slip
   // modes
   if (_burgers_vector.size() != _slip_system_modes)
-    paramError("burgers_vector_per_mode",
-               "Please ensure that the size of burgers_vector_per_mode equals the value supplied "
-               "for slip_system_modes");
+    this->paramError(
+        "burgers_vector_per_mode",
+        "Please ensure that the size of burgers_vector_per_mode equals the value supplied "
+        "for slip_system_modes");
 
   if (_slip_generation_coefficient.size() != _slip_system_modes)
-    paramError("slip_generation_coefficient_per_mode",
-               "Please ensure that the size of slip_generation_coefficient_per_mode equals the "
-               "value supplied for slip_system_modes");
+    this->paramError(
+        "slip_generation_coefficient_per_mode",
+        "Please ensure that the size of slip_generation_coefficient_per_mode equals the "
+        "value supplied for slip_system_modes");
 
   if (_slip_activation_energy.size() != _slip_system_modes)
-    paramError("normalized_slip_activiation_energy_per_mode",
-               "Please ensure that the size of normalized_slip_activiation_energy_per_mode equals "
-               "the value supplied for slip_system_modes");
+    this->paramError(
+        "normalized_slip_activiation_energy_per_mode",
+        "Please ensure that the size of normalized_slip_activiation_energy_per_mode equals "
+        "the value supplied for slip_system_modes");
 
   if (_proportionality_factor.size() != _slip_system_modes)
-    paramError("slip_energy_proportionality_factor_per_mode",
-               "Please ensure that the size of slip_energy_proportionality_factor_per_mode equals "
-               "the value supplied for slip_system_modes");
+    this->paramError(
+        "slip_energy_proportionality_factor_per_mode",
+        "Please ensure that the size of slip_energy_proportionality_factor_per_mode equals "
+        "the value supplied for slip_system_modes");
 
   if (_shear_modulus.size() != _slip_system_modes)
-    paramError("effective_shear_modulus_per_mode",
-               "Please ensure that the size of effective_shear_modulus_per_mode equals the "
-               "value supplied for slip_system_modes");
+    this->paramError("effective_shear_modulus_per_mode",
+                     "Please ensure that the size of effective_shear_modulus_per_mode equals the "
+                     "value supplied for slip_system_modes");
 
   if (_substructure_rate_coefficient.size() != _slip_system_modes)
-    paramError("substructure_rate_coefficient_per_mode",
-               "Please ensure that the size of substructure_rate_coefficient_per_mode equals the "
-               "value supplied for slip_system_modes");
+    this->paramError(
+        "substructure_rate_coefficient_per_mode",
+        "Please ensure that the size of substructure_rate_coefficient_per_mode equals the "
+        "value supplied for slip_system_modes");
 
   if (_hallpetch_like_coefficient.size() != _slip_system_modes)
-    paramError("Hall_Petch_like_constant_per_mode",
-               "Please ensure that the size of Hall_Petch_like_constant_per_mode equals the value "
-               "supplied for slip_system_modes");
+    this->paramError(
+        "Hall_Petch_like_constant_per_mode",
+        "Please ensure that the size of Hall_Petch_like_constant_per_mode equals the value "
+        "supplied for slip_system_modes");
 
   if (_lattice_friction.size() != _slip_system_modes)
-    paramError("lattice_friction_per_mode",
-               "Please ensure that the size of lattice_friction_per_mode equals the value supplied "
-               "for slip_system_modes");
+    this->paramError(
+        "lattice_friction_per_mode",
+        "Please ensure that the size of lattice_friction_per_mode equals the value supplied "
+        "for slip_system_modes");
 
   unsigned int sum = 0;
   for (const auto i : make_range(_slip_system_modes))
     sum += _number_slip_systems_per_mode[i];
   if (sum != _number_slip_systems)
-    paramError("slip_system_modes",
-               "The number of slip systems and the sum of the slip systems in each of the slip "
-               "system modes are not equal");
+    this->paramError(
+        "slip_system_modes",
+        "The number of slip systems and the sum of the slip systems in each of the slip "
+        "system modes are not equal");
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::initQpStatefulProperties()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::initQpStatefulProperties()
 {
-  CrystalPlasticityStressUpdateBase::initQpStatefulProperties();
+  Base::initQpStatefulProperties();
 
   // Resize constitutive-model specific material properties
   _forest_dislocation_density[_qp].resize(_number_slip_systems);
 
   // Set constitutive-model specific initial values from parameters
-  const Real forest_density_per_system = _initial_forest_dislocation_density / _number_slip_systems;
+  const GenericReal<is_ad> forest_density_per_system =
+      _initial_forest_dislocation_density / _number_slip_systems;
   for (const auto i : make_range(_number_slip_systems))
   {
     _forest_dislocation_density[_qp][i] = forest_density_per_system;
@@ -261,7 +282,7 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::initQpStatefulProperties()
   }
 
   // Set initial resistance from lattice friction, which is type dependent
-  DenseVector<Real> lattice_resistance(_number_slip_systems, 0.0);
+  DenseVector<GenericReal<is_ad>> lattice_resistance(_number_slip_systems, 0.0);
   unsigned int slip_mode = 0;
   unsigned int counter_adjustment = 0;
   for (const auto i : make_range(_number_slip_systems))
@@ -285,89 +306,102 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::initQpStatefulProperties()
   _total_substructure_density_increment[_qp] = 0.0;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::setMaterialVectorSize()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::setMaterialVectorSize()
 {
-  CrystalPlasticityStressUpdateBase::setMaterialVectorSize();
+  Base::setMaterialVectorSize();
 
   // Resize non-stateful material properties
   _forest_dislocation_increment[_qp].resize(_number_slip_systems);
   _forest_dislocations_removed_increment[_qp].resize(_number_slip_systems);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateGrainSizeResistance(
-    DenseVector<Real> & lattice_resistance)
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::calculateGrainSizeResistance(
+    DenseVector<GenericReal<is_ad>> & lattice_resistance)
 {
+  using std::sqrt;
   unsigned int slip_mode = 0;
   unsigned int counter_adjustment = 0;
   for (const auto i : make_range(_number_slip_systems))
   {
-    Real hallpetch_burgers_term = 0.0;
+    GenericReal<is_ad> hallpetch_burgers_term = 0.0;
     if ((i - counter_adjustment) < _number_slip_systems_per_mode[slip_mode])
       hallpetch_burgers_term = _hallpetch_like_coefficient[slip_mode] * _shear_modulus[slip_mode] *
-                               std::sqrt(_burgers_vector[slip_mode]);
+                               sqrt(_burgers_vector[slip_mode]);
     else
     {
       counter_adjustment += _number_slip_systems_per_mode[slip_mode];
       ++slip_mode;
       hallpetch_burgers_term = _hallpetch_like_coefficient[slip_mode] * _shear_modulus[slip_mode] *
-                               std::sqrt(_burgers_vector[slip_mode]);
+                               sqrt(_burgers_vector[slip_mode]);
     }
-    lattice_resistance(i) += hallpetch_burgers_term / std::sqrt(_grain_size);
+    lattice_resistance(i) += hallpetch_burgers_term / sqrt(_grain_size);
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::setInitialConstitutiveVariableValues()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::setInitialConstitutiveVariableValues()
 {
-  _slip_resistance[_qp] = _slip_resistance_old[_qp];
-  _previous_substep_slip_resistance = _slip_resistance_old[_qp];
+  _slip_resistance[_qp].assign(_slip_resistance_old[_qp].begin(), _slip_resistance_old[_qp].end());
+  _previous_substep_slip_resistance.assign(_slip_resistance_old[_qp].begin(),
+                                           _slip_resistance_old[_qp].end());
 
-  _forest_dislocation_density[_qp] = _forest_dislocation_density_old[_qp];
-  _previous_substep_forest_dislocations = _forest_dislocation_density_old[_qp];
+  _forest_dislocation_density[_qp].assign(_forest_dislocation_density_old[_qp].begin(),
+                                          _forest_dislocation_density_old[_qp].end());
+  _previous_substep_forest_dislocations.assign(_forest_dislocation_density_old[_qp].begin(),
+                                               _forest_dislocation_density_old[_qp].end());
 
   _total_substructure_density[_qp] = _total_substructure_density_old[_qp];
   _previous_substep_total_substructure_density = _total_substructure_density_old[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::setSubstepConstitutiveVariableValues()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::setSubstepConstitutiveVariableValues()
 {
   _slip_resistance[_qp] = _previous_substep_slip_resistance;
   _forest_dislocation_density[_qp] = _previous_substep_forest_dislocations;
   _total_substructure_density[_qp] = _previous_substep_total_substructure_density;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSlipRate()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::calculateSlipRate()
 {
+  using std::abs, std::pow;
   for (const auto i : make_range(_number_slip_systems))
   {
-    Real driving_force = std::abs(_tau[_qp][i] / _slip_resistance[_qp][i]);
+    GenericReal<is_ad> driving_force = abs(_tau[_qp][i] / _slip_resistance[_qp][i]);
     if (driving_force < _zero_tol)
       _slip_increment[_qp][i] = 0.0;
     else
     {
       _slip_increment[_qp][i] =
-          _reference_strain_rate * std::pow(driving_force, (1.0 / _rate_sensitivity_exponent));
+          _reference_strain_rate * pow(driving_force, (1.0 / _rate_sensitivity_exponent));
       if (_tau[_qp][i] < 0.0)
         _slip_increment[_qp][i] *= -1.0;
     }
-    if (std::abs(_slip_increment[_qp][i]) * _substep_dt > _slip_incr_tol)
+    if (abs(_slip_increment[_qp][i]) * _substep_dt > _slip_incr_tol)
     {
       if (_print_convergence_message)
         mooseWarning("Maximum allowable slip increment exceeded ",
-                     std::abs(_slip_increment[_qp][i]) * _substep_dt);
+                     abs(_slip_increment[_qp][i]) * _substep_dt);
       return false;
     }
   }
   return true;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateEquivalentSlipIncrement(
-    RankTwoTensor & equivalent_slip_increment)
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::calculateEquivalentSlipIncrement(
+    GenericRankTwoTensor<is_ad> & equivalent_slip_increment)
 {
   if (_include_twinning_in_Lp)
   {
@@ -376,46 +410,53 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateEquivalentSlipIncre
                                    _flow_direction[_qp][i] * _slip_increment[_qp][i] * _substep_dt;
   }
   else // if no twinning volume fraction material property supplied, use base class
-    CrystalPlasticityStressUpdateBase::calculateEquivalentSlipIncrement(equivalent_slip_increment);
+    Base::calculateEquivalentSlipIncrement(equivalent_slip_increment);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateConstitutiveSlipDerivative(
-    std::vector<Real> & dslip_dtau)
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::calculateConstitutiveSlipDerivative(
+    std::vector<GenericReal<is_ad>> & dslip_dtau)
 {
+  using std::abs;
   for (const auto i : make_range(_number_slip_systems))
   {
     if (MooseUtils::absoluteFuzzyEqual(_tau[_qp][i], 0.0))
       dslip_dtau[i] = 0.0;
     else
-      dslip_dtau[i] = _slip_increment[_qp][i] /
-                      (_rate_sensitivity_exponent * std::abs(_tau[_qp][i])) * _substep_dt;
+      dslip_dtau[i] =
+          _slip_increment[_qp][i] / (_rate_sensitivity_exponent * abs(_tau[_qp][i])) * _substep_dt;
   }
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::areConstitutiveStateVariablesConverged()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::areConstitutiveStateVariablesConverged()
 {
-  if (isConstitutiveStateVariableConverged(_forest_dislocation_density[_qp],
-                                           _forest_dislocations_before_update,
-                                           _previous_substep_forest_dislocations,
-                                           _rel_state_var_tol) &&
+  if (this->isConstitutiveStateVariableConverged(_forest_dislocation_density[_qp],
+                                                 _forest_dislocations_before_update,
+                                                 _previous_substep_forest_dislocations,
+                                                 _rel_state_var_tol) &&
       isSubstructureDislocationDensityConverged() &&
-      isConstitutiveStateVariableConverged(_slip_resistance[_qp],
-                                           _slip_resistance_before_update,
-                                           _previous_substep_slip_resistance,
-                                           _resistance_tol))
+      this->isConstitutiveStateVariableConverged(_slip_resistance[_qp],
+                                                 _slip_resistance_before_update,
+                                                 _previous_substep_slip_resistance,
+                                                 _resistance_tol))
     return true;
   return false;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::isSubstructureDislocationDensityConverged()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::isSubstructureDislocationDensityConverged()
 {
+  using std::abs;
   bool converged_flag = true;
 
-  Real substructure_diff =
-      std::abs(_total_substructure_density_before_update - _total_substructure_density[_qp]);
+  GenericReal<is_ad> substructure_diff =
+      abs(_total_substructure_density_before_update - _total_substructure_density[_qp]);
 
   if (_previous_substep_total_substructure_density < _zero_tol && substructure_diff > _zero_tol)
     converged_flag = false;
@@ -426,46 +467,54 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::isSubstructureDislocationDen
   return converged_flag;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::updateSubstepConstitutiveVariableValues()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::updateSubstepConstitutiveVariableValues()
 {
   _previous_substep_slip_resistance = _slip_resistance[_qp];
   _previous_substep_forest_dislocations = _forest_dislocation_density[_qp];
   _previous_substep_total_substructure_density = _total_substructure_density[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::cacheStateVariablesBeforeUpdate()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::cacheStateVariablesBeforeUpdate()
 {
   _slip_resistance_before_update = _slip_resistance[_qp];
   _forest_dislocations_before_update = _forest_dislocation_density[_qp];
   _total_substructure_density_before_update = _total_substructure_density[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateStateVariableEvolutionRateComponent()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::calculateStateVariableEvolutionRateComponent()
 {
   calculateForestDislocationEvolutionIncrement();
   calculateSubstructureDensityEvolutionIncrement();
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateForestDislocationEvolutionIncrement()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::calculateForestDislocationEvolutionIncrement()
 {
-  DenseVector<Real> k1_term(_number_slip_systems);
-  DenseVector<Real> k2_term(_number_slip_systems);
+  using std::abs, std::log, std::sqrt;
+  DenseVector<GenericReal<is_ad>> k1_term(_number_slip_systems);
+  DenseVector<GenericReal<is_ad>> k2_term(_number_slip_systems);
 
-  const Real temperature_strain_term =
+  const GenericReal<is_ad> temperature_strain_term =
       _boltzman_constant * _temperature[_qp] *
-      std::log(_macro_applied_strain_rate / _macro_reference_strain_rate);
+      log(_macro_applied_strain_rate / _macro_reference_strain_rate);
 
   // solve first for the coefficients, which depend on the given slip mode
   unsigned int slip_mode = 0;
   unsigned int counter_adjustment = 0;
   for (const auto i : make_range(_number_slip_systems))
   {
-    Real interaction_term = 0.0;
-    Real volume_term = 0.0;
+    GenericReal<is_ad> interaction_term = 0.0;
+    GenericReal<is_ad> volume_term = 0.0;
     if ((i - counter_adjustment) < _number_slip_systems_per_mode[slip_mode])
     {
       k1_term(i) = _slip_generation_coefficient[slip_mode];
@@ -490,12 +539,12 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateForestDislocationEv
 
   for (const auto i : make_range(_number_slip_systems))
   {
-    const Real abs_slip_increment = std::abs(_slip_increment[_qp][i]);
-    Real generated_dislocations = 0.0;
+    const GenericReal<is_ad> abs_slip_increment = abs(_slip_increment[_qp][i]);
+    GenericReal<is_ad> generated_dislocations = 0.0;
 
     if (_forest_dislocation_density[_qp][i] > 0.0)
-      generated_dislocations = k1_term(i) * std::sqrt(_forest_dislocation_density[_qp][i]) *
-                               abs_slip_increment * _substep_dt;
+      generated_dislocations =
+          k1_term(i) * sqrt(_forest_dislocation_density[_qp][i]) * abs_slip_increment * _substep_dt;
 
     _forest_dislocations_removed_increment[_qp][i] =
         k2_term(i) * _forest_dislocation_density[_qp][i] * abs_slip_increment * _substep_dt;
@@ -505,11 +554,14 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateForestDislocationEv
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSubstructureDensityEvolutionIncrement()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::calculateSubstructureDensityEvolutionIncrement()
 {
+  using std::sqrt;
   // calculate the generation coefficient, which depends on the slip mode
-  DenseVector<Real> generation_term(_number_slip_systems, 0.0);
+  DenseVector<GenericReal<is_ad>> generation_term(_number_slip_systems, 0.0);
 
   unsigned int slip_mode = 0;
   unsigned int counter_adjustment = 0;
@@ -527,26 +579,28 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSubstructureDensity
 
   // perform the summing calculation over all slip systems
   _total_substructure_density_increment[_qp] = 0.0;
-  const Real sqrt_substructures = std::sqrt(_total_substructure_density[_qp]);
+  const GenericReal<is_ad> sqrt_substructures = sqrt(_total_substructure_density[_qp]);
 
   for (const auto i : make_range(_number_slip_systems))
     _total_substructure_density_increment[_qp] +=
         generation_term(i) * sqrt_substructures * _forest_dislocations_removed_increment[_qp][i];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSlipResistance()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::calculateSlipResistance()
 {
-  DenseVector<Real> forest_hardening(_number_slip_systems, 0.0);
-  DenseVector<Real> substructure_hardening(_number_slip_systems, 0.0);
-  DenseVector<Real> lattice_resistance(_number_slip_systems, 0.0);
+  using std::log10, std::sqrt;
+  DenseVector<GenericReal<is_ad>> forest_hardening(_number_slip_systems, 0.0);
+  DenseVector<GenericReal<is_ad>> substructure_hardening(_number_slip_systems, 0.0);
+  DenseVector<GenericReal<is_ad>> lattice_resistance(_number_slip_systems, 0.0);
 
   unsigned int slip_mode = 0;
   unsigned int counter_adjustment = 0;
   for (const auto i : make_range(_number_slip_systems))
   {
-    Real burgers = 0.0;
-    Real shear_modulus = 0.0;
+    GenericReal<is_ad> burgers = 0.0;
+    GenericReal<is_ad> shear_modulus = 0.0;
     if ((i - counter_adjustment) < _number_slip_systems_per_mode[slip_mode])
     {
       burgers = _burgers_vector[slip_mode];
@@ -565,16 +619,16 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSlipResistance()
     // forest dislocation hardening
     if (_forest_dislocation_density[_qp][i] > 0.0)
       forest_hardening(i) = _forest_interaction_coefficient * burgers * shear_modulus *
-                            std::sqrt(_forest_dislocation_density[_qp][i]);
+                            sqrt(_forest_dislocation_density[_qp][i]);
     else
       forest_hardening(i) = 0.0;
 
     // substructure dislocation hardening
     if (_total_substructure_density[_qp] > 0.0)
     {
-      const Real spacing_term = burgers * std::sqrt(_total_substructure_density[_qp]);
+      const GenericReal<is_ad> spacing_term = burgers * sqrt(_total_substructure_density[_qp]);
       substructure_hardening(i) = _substructure_hardening_coefficient * shear_modulus *
-                                  spacing_term * std::log10(1.0 / spacing_term);
+                                  spacing_term * log10(1.0 / spacing_term);
     }
     else
       substructure_hardening(i) = 0.0;
@@ -588,8 +642,9 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSlipResistance()
         lattice_resistance(i) + forest_hardening(i) + substructure_hardening(i);
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::updateStateVariables()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::updateStateVariables()
 {
   if (calculateForestDislocationDensity() && calculateSubstructureDislocationDensity())
     return true;
@@ -597,8 +652,9 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::updateStateVariables()
     return false;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateForestDislocationDensity()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<is_ad>::calculateForestDislocationDensity()
 {
   for (const auto i : make_range(_number_slip_systems))
   {
@@ -615,8 +671,10 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateForestDislocationDe
   return true;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSubstructureDislocationDensity()
+CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<
+    is_ad>::calculateSubstructureDislocationDensity()
 {
   if (_previous_substep_total_substructure_density < _zero_tol &&
       _total_substructure_density_increment[_qp] < 0.0)
@@ -630,3 +688,6 @@ CrystalPlasticityHCPDislocationSlipBeyerleinUpdate::calculateSubstructureDisloca
 
   return true;
 }
+
+template class CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<false>;
+template class CrystalPlasticityHCPDislocationSlipBeyerleinUpdateTempl<true>;

@@ -10,11 +10,13 @@
 #include "HEVPRambergOsgoodHardening.h"
 
 registerMooseObject("SolidMechanicsApp", HEVPRambergOsgoodHardening);
+registerMooseObject("SolidMechanicsApp", ADHEVPRambergOsgoodHardening);
 
+template <bool is_ad>
 InputParameters
-HEVPRambergOsgoodHardening::validParams()
+HEVPRambergOsgoodHardeningTempl<is_ad>::validParams()
 {
-  InputParameters params = HEVPStrengthUOBase::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<Real>("yield_stress", "Yield strength");
   params.addRequiredParam<Real>("reference_plastic_strain", "Reference plastic strain value");
   params.addRequiredParam<Real>("hardening_exponent", "The hardening exponent value");
@@ -23,30 +25,40 @@ HEVPRambergOsgoodHardening::validParams()
   return params;
 }
 
-HEVPRambergOsgoodHardening::HEVPRambergOsgoodHardening(const InputParameters & parameters)
-  : HEVPStrengthUOBase(parameters),
-    _sig0(getParam<Real>("yield_stress")),
-    _peeq0(getParam<Real>("reference_plastic_strain")),
-    _exponent(getParam<Real>("hardening_exponent"))
+template <bool is_ad>
+HEVPRambergOsgoodHardeningTempl<is_ad>::HEVPRambergOsgoodHardeningTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _sig0(this->template getParam<Real>("yield_stress")),
+    _peeq0(this->template getParam<Real>("reference_plastic_strain")),
+    _exponent(this->template getParam<Real>("hardening_exponent"))
 {
 }
 
+template <bool is_ad>
 bool
-HEVPRambergOsgoodHardening::computeValue(unsigned int qp, Real & val) const
+HEVPRambergOsgoodHardeningTempl<is_ad>::computeValue(unsigned int qp,
+                                                     GenericReal<is_ad> & val) const
 {
-  val = _sig0 * std::pow(_intvar[qp] / _peeq0 + 1.0, _exponent);
+  using std::pow;
+  val = _sig0 * pow(_intvar[qp] / _peeq0 + 1.0, _exponent);
   return true;
 }
 
+template <bool is_ad>
 bool
-HEVPRambergOsgoodHardening::computeDerivative(unsigned int qp,
-                                              const std::string & coupled_var_name,
-                                              Real & val) const
+HEVPRambergOsgoodHardeningTempl<is_ad>::computeDerivative(unsigned int qp,
+                                                          const std::string & coupled_var_name,
+                                                          GenericReal<is_ad> & val) const
 {
+  using std::pow;
   val = 0;
 
   if (_intvar_prop_name == coupled_var_name)
-    val = _sig0 * _exponent / _peeq0 * std::pow(_intvar[qp] / _peeq0 + 1.0, _exponent - 1.0);
+    val = _sig0 * _exponent / _peeq0 * pow(_intvar[qp] / _peeq0 + 1.0, _exponent - 1.0);
 
   return true;
 }
+
+template class HEVPRambergOsgoodHardeningTempl<false>;
+template class HEVPRambergOsgoodHardeningTempl<true>;

@@ -15,18 +15,27 @@
  * This user object classs
  * Computes power law  hardening
  */
-class HEVPRambergOsgoodHardening : public HEVPStrengthUOBase
+template <bool is_ad>
+class HEVPRambergOsgoodHardeningTempl : public HEVPStrengthUOBaseTempl<is_ad>
 {
+  using Base = HEVPStrengthUOBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  HEVPRambergOsgoodHardening(const InputParameters & parameters);
+  HEVPRambergOsgoodHardeningTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real &) const;
-  virtual bool computeDerivative(unsigned int, const std::string &, Real &) const;
+  bool computeValue(unsigned int, GenericReal<is_ad> &) const override;
+  bool computeDerivative(unsigned int, const std::string &, GenericReal<is_ad> &) const override;
 
 protected:
   Real _sig0;
   Real _peeq0;
   Real _exponent;
+
+  using Base::_intvar;
+  using Base::_intvar_prop_name;
 };
+
+using HEVPRambergOsgoodHardening = HEVPRambergOsgoodHardeningTempl<false>;
+using ADHEVPRambergOsgoodHardening = HEVPRambergOsgoodHardeningTempl<true>;

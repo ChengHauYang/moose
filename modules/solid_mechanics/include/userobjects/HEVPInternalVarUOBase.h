@@ -17,18 +17,34 @@
  * Derived classes integrate internal variables
  * Currently only old state is retrieved to use backward Euler
  */
-class HEVPInternalVarUOBase : public DiscreteElementUserObject
+template <bool is_ad>
+class HEVPInternalVarUOBaseTempl : public DiscreteElementUserObject
 {
 public:
   static InputParameters validParams();
 
-  HEVPInternalVarUOBase(const InputParameters & parameters);
+  HEVPInternalVarUOBaseTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real, Real &) const = 0;
-  virtual bool computeDerivative(unsigned int, Real, const std::string &, Real &) const = 0;
+  virtual bool computeValue(unsigned int, Real, GenericReal<is_ad> &) const = 0;
+  virtual bool
+  computeDerivative(unsigned int, Real, const std::string &, GenericReal<is_ad> &) const = 0;
+
+  /// Integrate from the previous substep, which can depend on the current solution.
+  virtual bool computeSubstepValue(unsigned int qp,
+                                   Real dt,
+                                   const GenericReal<is_ad> & /*previous*/,
+                                   GenericReal<is_ad> & val) const
+  {
+    if constexpr (is_ad)
+      mooseError("An AD internal variable must implement computeSubstepValue.");
+    return computeValue(qp, dt, val);
+  }
 
 protected:
   std::string _intvar_rate_prop_name;
-  const MaterialProperty<Real> & _intvar_rate;
+  const GenericMaterialProperty<Real, is_ad> & _intvar_rate;
   const MaterialProperty<Real> & _this_old;
 };
+
+using HEVPInternalVarUOBase = HEVPInternalVarUOBaseTempl<false>;
+using ADHEVPInternalVarUOBase = HEVPInternalVarUOBaseTempl<true>;

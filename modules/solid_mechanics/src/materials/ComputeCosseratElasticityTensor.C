@@ -10,11 +10,13 @@
 #include "ComputeCosseratElasticityTensor.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeCosseratElasticityTensor);
+registerMooseObject("SolidMechanicsApp", ADComputeCosseratElasticityTensor);
 
+template <bool is_ad>
 InputParameters
-ComputeCosseratElasticityTensor::validParams()
+ComputeCosseratElasticityTensorTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeElasticityTensorBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Compute Cosserat elasticity and flexural bending rigidity tensors");
   params.addRequiredParam<std::vector<Real>>("E_ijkl", "Elastic stiffness tensor for material");
   params.addParam<MooseEnum>(
@@ -26,22 +28,29 @@ ComputeCosseratElasticityTensor::validParams()
   return params;
 }
 
-ComputeCosseratElasticityTensor::ComputeCosseratElasticityTensor(const InputParameters & parameters)
-  : ComputeElasticityTensorBase(parameters),
-    _Eijkl(getParam<std::vector<Real>>("E_ijkl"),
-           (RankFourTensor::FillMethod)(int)getParam<MooseEnum>("fill_method")),
-    _Bijkl(getParam<std::vector<Real>>("B_ijkl"),
-           (RankFourTensor::FillMethod)(int)getParam<MooseEnum>("fill_method_bending")),
-    _elastic_flexural_rigidity_tensor(
-        declareProperty<RankFourTensor>("elastic_flexural_rigidity_tensor"))
+template <bool is_ad>
+ComputeCosseratElasticityTensorTempl<is_ad>::ComputeCosseratElasticityTensorTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _Eijkl(this->template getParam<std::vector<Real>>("E_ijkl"),
+           (RankFourTensor::FillMethod)(int)this->template getParam<MooseEnum>("fill_method")),
+    _Bijkl(
+        this->template getParam<std::vector<Real>>("B_ijkl"),
+        (RankFourTensor::FillMethod)(int)this->template getParam<MooseEnum>("fill_method_bending")),
+    _elastic_flexural_rigidity_tensor(this->template declareGenericProperty<RankFourTensor, is_ad>(
+        "elastic_flexural_rigidity_tensor"))
 {
-  if (!isParamValid("elasticity_tensor_prefactor"))
-    issueGuarantee(_elasticity_tensor_name, Guarantee::CONSTANT_IN_TIME);
+  if (!this->isParamValid("elasticity_tensor_prefactor"))
+    this->issueGuarantee(_elasticity_tensor_name, Guarantee::CONSTANT_IN_TIME);
 }
 
+template <bool is_ad>
 void
-ComputeCosseratElasticityTensor::computeQpElasticityTensor()
+ComputeCosseratElasticityTensorTempl<is_ad>::computeQpElasticityTensor()
 {
   _elasticity_tensor[_qp] = _Eijkl;
   _elastic_flexural_rigidity_tensor[_qp] = _Bijkl;
 }
+
+template class ComputeCosseratElasticityTensorTempl<false>;
+template class ComputeCosseratElasticityTensorTempl<true>;

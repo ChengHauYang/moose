@@ -18,24 +18,29 @@
  * a direction tensor
  * Forest et. al. MSMSE 2015
  */
-class StressBasedChemicalPotential : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class StressBasedChemicalPotentialTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  StressBasedChemicalPotential(const InputParameters & parameters);
+  StressBasedChemicalPotentialTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties();
   virtual void computeQpProperties();
 
-  MaterialProperty<Real> & _chemical_potential;
-  MaterialProperty<Real> * _dchemical_potential;
+  GenericMaterialProperty<Real, is_ad> & _chemical_potential;
+  GenericMaterialProperty<Real, is_ad> * _dchemical_potential;
 
   /// The old stress tensor
   const MaterialProperty<RankTwoTensor> & _stress_old;
-  const MaterialProperty<RealTensorValue> & _direction_tensor;
-  const MaterialProperty<Real> & _prefactor;
-  const MaterialProperty<Real> * _dprefactor_dc;
+  using Direction = std::conditional_t<is_ad, RankTwoTensor, RealTensorValue>;
+  const GenericMaterialProperty<Direction, is_ad> & _direction_tensor;
+  const GenericMaterialProperty<Real, is_ad> & _prefactor;
+  const GenericMaterialProperty<Real, is_ad> * _dprefactor_dc;
   bool _has_coupled_c;
 };
+
+using StressBasedChemicalPotential = StressBasedChemicalPotentialTempl<false>;
+using ADStressBasedChemicalPotential = StressBasedChemicalPotentialTempl<true>;

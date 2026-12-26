@@ -10,9 +10,11 @@
 #include "ComputeUpdatedEulerAngle.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeUpdatedEulerAngle);
+registerMooseObject("SolidMechanicsApp", ADComputeUpdatedEulerAngle);
 
+template <bool is_ad>
 InputParameters
-ComputeUpdatedEulerAngle::validParams()
+ComputeUpdatedEulerAngleTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription(
@@ -24,29 +26,55 @@ ComputeUpdatedEulerAngle::validParams()
   return params;
 }
 
-ComputeUpdatedEulerAngle::ComputeUpdatedEulerAngle(const InputParameters & parameters)
+template <bool is_ad>
+ComputeUpdatedEulerAngleTempl<is_ad>::ComputeUpdatedEulerAngleTempl(
+    const InputParameters & parameters)
   : Material(parameters),
-    _updated_rotation(getMaterialProperty<RankTwoTensor>("updated_rotation")),
-    _updated_euler_angle(declareProperty<RealVectorValue>("updated_Euler_angle")),
-    _degree_to_radian(getParam<bool>("degree_to_radian"))
+    _updated_rotation(
+        this->template getGenericMaterialProperty<RankTwoTensor, is_ad>("updated_rotation")),
+    _updated_euler_angle(
+        this->template declareGenericProperty<RealVectorValue, is_ad>("updated_Euler_angle")),
+    _degree_to_radian(this->template getParam<bool>("degree_to_radian"))
 {
 }
 
+template <bool is_ad>
 void
-ComputeUpdatedEulerAngle::initQpStatefulProperties()
+ComputeUpdatedEulerAngleTempl<is_ad>::initQpStatefulProperties()
 {
   _updated_euler_angle[_qp].zero();
 }
 
+template <bool is_ad>
 void
-ComputeUpdatedEulerAngle::computeQpProperties()
+ComputeUpdatedEulerAngleTempl<is_ad>::computeQpProperties()
 {
-  computeEulerAngleFromRotationMatrix(_updated_rotation[_qp], _updated_euler_angle[_qp]);
+  using std::sqrt;
+  const auto & R = _updated_rotation[_qp];
+  const auto rotation = MetaPhysicL::raw_value(R);
+  RealVectorValue angles;
+  computeEulerAngleFromRotationMatrix(rotation, angles);
+  auto & result = _updated_euler_angle[_qp];
+  result = angles;
+  if constexpr (is_ad)
+  {
+    // Differentiate the Bunge angles directly in terms of R, keeping the quaternion
+    // convention at the poles where the two azimuths are not independently defined.
+    const Real sin2 = Utility::pow<2>(rotation(0, 2)) + Utility::pow<2>(rotation(1, 2));
+    if (sin2 <= libMesh::TOLERANCE * libMesh::TOLERANCE)
+      return;
+    const auto dR = R - rotation;
+    const Real scale = _degree_to_radian ? 1.0 : 180.0 / libMesh::pi;
+    result(0) += scale * (rotation(0, 2) * dR(1, 2) - rotation(1, 2) * dR(0, 2)) / sin2;
+    result(1) -= scale * dR(2, 2) / sqrt(sin2);
+    result(2) += scale * (rotation(2, 1) * dR(2, 0) - rotation(2, 0) * dR(2, 1)) / sin2;
+  }
 }
 
+template <bool is_ad>
 void
-ComputeUpdatedEulerAngle::computeEulerAngleFromRotationMatrix(const RankTwoTensor & rot,
-                                                              RealVectorValue & euler_angle)
+ComputeUpdatedEulerAngleTempl<is_ad>::computeEulerAngleFromRotationMatrix(
+    const RankTwoTensor & rot, RealVectorValue & euler_angle)
 {
   // transform RankTwoTensor to Eigen::Matrix
   Eigen::Matrix<Real, 3, 3> rot_mat;
@@ -65,3 +93,6 @@ ComputeUpdatedEulerAngle::computeEulerAngleFromRotationMatrix(const RankTwoTenso
   if (_degree_to_radian)
     euler_angle *= libMesh::pi / 180.0;
 }
+
+template class ComputeUpdatedEulerAngleTempl<false>;
+template class ComputeUpdatedEulerAngleTempl<true>;

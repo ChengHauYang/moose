@@ -12,12 +12,13 @@
 #include "Material.h"
 #include "EulerAngles.h"
 
-class ComputeUpdatedEulerAngle : public Material
+template <bool is_ad>
+class ComputeUpdatedEulerAngleTempl : public Material
 {
 public:
   static InputParameters validParams();
 
-  ComputeUpdatedEulerAngle(const InputParameters & parameters);
+  ComputeUpdatedEulerAngleTempl(const InputParameters & parameters);
 
   void initQpStatefulProperties() override;
   void computeQpProperties() override;
@@ -27,10 +28,13 @@ private:
                                            RealVectorValue & euler_angle);
 
   // updated rotation tensor
-  const MaterialProperty<RankTwoTensor> & _updated_rotation;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _updated_rotation;
   // updated euler angle that is computed in thie class
-  MaterialProperty<RealVectorValue> & _updated_euler_angle;
+  GenericMaterialProperty<RealVectorValue, is_ad> & _updated_euler_angle;
 
   // flag to convert the Euler angles from degrees into radians
   bool _degree_to_radian;
 };
+
+using ComputeUpdatedEulerAngle = ComputeUpdatedEulerAngleTempl<false>;
+using ADComputeUpdatedEulerAngle = ComputeUpdatedEulerAngleTempl<true>;

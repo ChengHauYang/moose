@@ -11,12 +11,14 @@
 #include "MooseError.h"
 
 registerMooseObject("SolidMechanicsApp", CrystalPlasticityStateVarRateComponentVoce);
+registerMooseObject("SolidMechanicsApp", ADCrystalPlasticityStateVarRateComponentVoce);
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityStateVarRateComponentVoce::validParams()
+CrystalPlasticityStateVarRateComponentVoceTempl<is_ad>::validParams()
 {
 
-  InputParameters params = CrystalPlasticityStateVarRateComponent::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<std::string>(
       "uo_slip_rate_name",
       "Name of slip rate property: Same as slip rate user object specified in input file.");
@@ -76,76 +78,82 @@ CrystalPlasticityStateVarRateComponentVoce::validParams()
   return params;
 }
 
-CrystalPlasticityStateVarRateComponentVoce::CrystalPlasticityStateVarRateComponentVoce(
-    const InputParameters & parameters)
-  : CrystalPlasticityStateVarRateComponent(parameters),
-    _mat_prop_slip_rate(
-        getMaterialProperty<std::vector<Real>>(parameters.get<std::string>("uo_slip_rate_name"))),
-    _mat_prop_state_var(
-        getMaterialProperty<std::vector<Real>>(parameters.get<std::string>("uo_state_var_name"))),
-    _crystal_lattice_type(getParam<MooseEnum>("crystal_lattice_type")),
-    _groups(getParam<std::vector<unsigned int>>("groups")),
-    _h0_group_values(getParam<std::vector<Real>>("h0_group_values")),
-    _tau0_group_values(getParam<std::vector<Real>>("tau0_group_values")),
-    _tauSat_group_values(getParam<std::vector<Real>>("tauSat_group_values")),
-    _hardeningExponent_group_values(getParam<std::vector<Real>>("hardeningExponent_group_values")),
-    _selfHardening_group_values(getParam<std::vector<Real>>("selfHardening_group_values")),
-    _coplanarHardening_group_values(getParam<std::vector<Real>>("coplanarHardening_group_values")),
+template <bool is_ad>
+CrystalPlasticityStateVarRateComponentVoceTempl<
+    is_ad>::CrystalPlasticityStateVarRateComponentVoceTempl(const InputParameters & parameters)
+  : Base(parameters),
+    _mat_prop_slip_rate(this->template getGenericMaterialProperty<std::vector<Real>, is_ad>(
+        parameters.get<std::string>("uo_slip_rate_name"))),
+    _mat_prop_state_var(this->template getGenericMaterialProperty<std::vector<Real>, is_ad>(
+        parameters.get<std::string>("uo_state_var_name"))),
+    _crystal_lattice_type(this->template getParam<MooseEnum>("crystal_lattice_type")),
+    _groups(this->template getParam<std::vector<unsigned int>>("groups")),
+    _h0_group_values(this->template getParam<std::vector<Real>>("h0_group_values")),
+    _tau0_group_values(this->template getParam<std::vector<Real>>("tau0_group_values")),
+    _tauSat_group_values(this->template getParam<std::vector<Real>>("tauSat_group_values")),
+    _hardeningExponent_group_values(
+        this->template getParam<std::vector<Real>>("hardeningExponent_group_values")),
+    _selfHardening_group_values(
+        this->template getParam<std::vector<Real>>("selfHardening_group_values")),
+    _coplanarHardening_group_values(
+        this->template getParam<std::vector<Real>>("coplanarHardening_group_values")),
     _GroupGroup_Hardening_group_values(
-        getParam<std::vector<Real>>("GroupGroup_Hardening_group_values")),
+        this->template getParam<std::vector<Real>>("GroupGroup_Hardening_group_values")),
     _n_groups(_groups.size())
 {
   // perform input checks
   if (_n_groups < 2)
-    paramError("groups",
-               "the number of slip system groups provided is not "
-               "correct. At least two values are expected");
+    this->paramError("groups",
+                     "the number of slip system groups provided is not "
+                     "correct. At least two values are expected");
 
   // check the size of all the user provided parameters
   if (_h0_group_values.size() != _n_groups - 1)
-    paramError("h0_group_values",
-               "the number of supplied parameters does not"
-               " match the number of ip system groups");
+    this->paramError("h0_group_values",
+                     "the number of supplied parameters does not"
+                     " match the number of ip system groups");
 
   if (_tau0_group_values.size() != _n_groups - 1)
-    paramError("tau0_group_values",
-               "the number of supplied parameters does "
-               "not match the number of slip system groups");
+    this->paramError("tau0_group_values",
+                     "the number of supplied parameters does "
+                     "not match the number of slip system groups");
 
   if (_tauSat_group_values.size() != _n_groups - 1)
-    paramError("tauSat_group_values",
-               "the number of supplied parameters does "
-               "not match the number of slip system groups");
+    this->paramError("tauSat_group_values",
+                     "the number of supplied parameters does "
+                     "not match the number of slip system groups");
 
   if (_hardeningExponent_group_values.size() != _n_groups - 1)
-    paramError("hardeningExponent_group_values",
-               "the number of supplied "
-               "parameters does not match the number of slip system groups");
+    this->paramError("hardeningExponent_group_values",
+                     "the number of supplied "
+                     "parameters does not match the number of slip system groups");
 
   if (_selfHardening_group_values.size() != _n_groups - 1)
-    paramError("selfHardening_group_values",
-               "the number of supplied parameters "
-               "does not match the number of slip system groups");
+    this->paramError("selfHardening_group_values",
+                     "the number of supplied parameters "
+                     "does not match the number of slip system groups");
 
   if (_coplanarHardening_group_values.size() != _n_groups - 1)
-    paramError("coplanarHardening_group_values",
-               "the number of supplied "
-               "parameters does not match the number of slip system groups");
+    this->paramError("coplanarHardening_group_values",
+                     "the number of supplied "
+                     "parameters does not match the number of slip system groups");
 
   if (_GroupGroup_Hardening_group_values.size() != (_n_groups - 1) * (_n_groups - 1))
-    paramError("GroupGroup_Hardening_group_values",
-               "the number of supplied "
-               "parameters does not match the number of slip system groups");
+    this->paramError("GroupGroup_Hardening_group_values",
+                     "the number of supplied "
+                     "parameters does not match the number of slip system groups");
 
   // initialize useful variables;
   initSlipSystemPlaneID(_slipSystem_PlaneID);
   initSlipSystemGroupID(_slipSystem_GroupID);
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityStateVarRateComponentVoce::calcStateVariableEvolutionRateComponent(
-    unsigned int qp, std::vector<Real> & val) const
+CrystalPlasticityStateVarRateComponentVoceTempl<is_ad>::calcStateVariableEvolutionRateComponent(
+    unsigned int qp, std::vector<GenericReal<is_ad>> & val) const
 {
+  using std::abs, std::pow;
   val.assign(_variable_size, 0.0);
 
   unsigned int group_i;
@@ -155,7 +163,7 @@ CrystalPlasticityStateVarRateComponentVoce::calcStateVariableEvolutionRateCompon
   Real hardening_exponenet;
   Real delta_tau;
 
-  DenseVector<Real> hb(_variable_size);
+  DenseVector<GenericReal<is_ad>> hb(_variable_size);
 
   for (unsigned int i = 0; i < _variable_size; ++i)
   {
@@ -167,30 +175,32 @@ CrystalPlasticityStateVarRateComponentVoce::calcStateVariableEvolutionRateCompon
 
     delta_tau = tau_sat - tau_0;
 
-    hb(i) = h0 *
-            std::pow(std::abs(1.0 - (_mat_prop_state_var[qp][i] - tau_0) / delta_tau),
-                     hardening_exponenet) *
-            std::copysign(1.0, 1.0 - (_mat_prop_state_var[qp][i] - tau_0) / delta_tau);
+    hb(i) =
+        h0 * pow(abs(1.0 - (_mat_prop_state_var[qp][i] - tau_0) / delta_tau), hardening_exponenet) *
+        std::copysign(
+            1.0, MetaPhysicL::raw_value(1.0 - (_mat_prop_state_var[qp][i] - tau_0) / delta_tau));
   }
 
   for (unsigned int i = 0; i < _variable_size; ++i)
     for (unsigned int j = 0; j < _variable_size; ++j)
     {
       const Real q_ab = getHardeningCoefficient(i, j);
-      val[i] += std::abs(_mat_prop_slip_rate[qp][j]) * q_ab * hb(j);
+      val[i] += abs(_mat_prop_slip_rate[qp][j]) * q_ab * hb(j);
     }
 
   return true;
 }
 
+template <bool is_ad>
 MooseEnum
-CrystalPlasticityStateVarRateComponentVoce::crystalLatticeTypeOptions()
+CrystalPlasticityStateVarRateComponentVoceTempl<is_ad>::crystalLatticeTypeOptions()
 {
   return MooseEnum("FCC BCC", "FCC");
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStateVarRateComponentVoce::initSlipSystemPlaneID(
+CrystalPlasticityStateVarRateComponentVoceTempl<is_ad>::initSlipSystemPlaneID(
     std::vector<unsigned int> & _slipSystem_PlaneID) const
 {
   _slipSystem_PlaneID.assign(_variable_size, 0);
@@ -223,8 +233,9 @@ CrystalPlasticityStateVarRateComponentVoce::initSlipSystemPlaneID(
     }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStateVarRateComponentVoce::initSlipSystemGroupID(
+CrystalPlasticityStateVarRateComponentVoceTempl<is_ad>::initSlipSystemGroupID(
     std::vector<unsigned int> & _slipSystem_GroupID) const
 {
   _slipSystem_GroupID.assign(_variable_size, 0);
@@ -238,8 +249,9 @@ CrystalPlasticityStateVarRateComponentVoce::initSlipSystemGroupID(
       }
 }
 
+template <bool is_ad>
 Real
-CrystalPlasticityStateVarRateComponentVoce::getHardeningCoefficient(
+CrystalPlasticityStateVarRateComponentVoceTempl<is_ad>::getHardeningCoefficient(
     unsigned int slipSystemIndex_i, unsigned int slipSystemIndex_j) const
 {
   // collect slip system plane and group
@@ -268,3 +280,6 @@ CrystalPlasticityStateVarRateComponentVoce::getHardeningCoefficient(
 
   return q_ab;
 }
+
+template class CrystalPlasticityStateVarRateComponentVoceTempl<false>;
+template class CrystalPlasticityStateVarRateComponentVoceTempl<true>;

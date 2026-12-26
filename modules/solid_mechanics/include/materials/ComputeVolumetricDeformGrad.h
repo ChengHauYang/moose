@@ -18,19 +18,23 @@
  * Modification based on pre-multiplication to a deformation gradient
  * Can be used to form a chain of volumetric corections on deformation
  */
-class ComputeVolumetricDeformGrad : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class ComputeVolumetricDeformGradTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  ComputeVolumetricDeformGrad(const InputParameters & parameters);
+  ComputeVolumetricDeformGradTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties();
   virtual void computeQpProperties();
   virtual void createVolumetricDeformGrad();
 
-  const MaterialProperty<RankTwoTensor> & _pre_deform_grad;
-  MaterialProperty<RankTwoTensor> & _volumetric_deform_grad;
-  MaterialProperty<RankTwoTensor> & _post_deform_grad;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _pre_deform_grad;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _volumetric_deform_grad;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _post_deform_grad;
 };
+
+using ComputeVolumetricDeformGrad = ComputeVolumetricDeformGradTempl<false>;
+using ADComputeVolumetricDeformGrad = ComputeVolumetricDeformGradTempl<true>;

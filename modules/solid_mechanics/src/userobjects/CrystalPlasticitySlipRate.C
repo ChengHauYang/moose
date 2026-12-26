@@ -12,8 +12,9 @@
 
 #include <fstream>
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticitySlipRate::validParams()
+CrystalPlasticitySlipRateTempl<is_ad>::validParams()
 {
   InputParameters params = CrystalPlasticityUOBase::validParams();
   params.addParam<unsigned int>("num_slip_sys_props",
@@ -37,14 +38,18 @@ CrystalPlasticitySlipRate::validParams()
   return params;
 }
 
-CrystalPlasticitySlipRate::CrystalPlasticitySlipRate(const InputParameters & parameters)
+template <bool is_ad>
+CrystalPlasticitySlipRateTempl<is_ad>::CrystalPlasticitySlipRateTempl(
+    const InputParameters & parameters)
   : CrystalPlasticityUOBase(parameters),
-    _num_slip_sys_props(getParam<unsigned int>("num_slip_sys_props")),
-    _flowprops(getParam<std::vector<Real>>("flowprops")),
-    _slip_sys_file_name(getParam<FileName>("slip_sys_file_name")),
-    _slip_sys_flow_prop_file_name(getParam<FileName>("slip_sys_flow_prop_file_name")),
-    _num_slip_sys_flowrate_props(getParam<unsigned int>("num_slip_sys_flowrate_props")),
-    _slip_incr_tol(getParam<Real>("slip_incr_tol")),
+    _num_slip_sys_props(this->template getParam<unsigned int>("num_slip_sys_props")),
+    _flowprops(this->template getParam<std::vector<Real>>("flowprops")),
+    _slip_sys_file_name(this->template getParam<FileName>("slip_sys_file_name")),
+    _slip_sys_flow_prop_file_name(
+        this->template getParam<FileName>("slip_sys_flow_prop_file_name")),
+    _num_slip_sys_flowrate_props(
+        this->template getParam<unsigned int>("num_slip_sys_flowrate_props")),
+    _slip_incr_tol(this->template getParam<Real>("slip_incr_tol")),
     _mo(_variable_size * LIBMESH_DIM),
     _no(_variable_size * LIBMESH_DIM),
     _crysrot(getMaterialPropertyByName<RankTwoTensor>("crysrot"))
@@ -52,19 +57,23 @@ CrystalPlasticitySlipRate::CrystalPlasticitySlipRate(const InputParameters & par
   getSlipSystems();
 }
 
+template <bool is_ad>
 void
-CrystalPlasticitySlipRate::readFileFlowRateParams()
+CrystalPlasticitySlipRateTempl<is_ad>::readFileFlowRateParams()
 {
 }
 
+template <bool is_ad>
 void
-CrystalPlasticitySlipRate::getFlowRateParams()
+CrystalPlasticitySlipRateTempl<is_ad>::getFlowRateParams()
 {
 }
 
+template <bool is_ad>
 void
-CrystalPlasticitySlipRate::getSlipSystems()
+CrystalPlasticitySlipRateTempl<is_ad>::getSlipSystems()
 {
+  using std::abs, std::sqrt;
   Real vec[LIBMESH_DIM];
   std::ifstream fileslipsys;
 
@@ -83,7 +92,7 @@ CrystalPlasticitySlipRate::getSlipSystems()
     // Normalize the vectors
     Real mag;
     mag = Utility::pow<2>(vec[0]) + Utility::pow<2>(vec[1]) + Utility::pow<2>(vec[2]);
-    mag = std::sqrt(mag);
+    mag = sqrt(mag);
 
     for (unsigned j = 0; j < LIBMESH_DIM; ++j)
       _no(i * LIBMESH_DIM + j) = vec[j] / mag;
@@ -96,7 +105,7 @@ CrystalPlasticitySlipRate::getSlipSystems()
 
     // Normalize the vectors
     mag = Utility::pow<2>(vec[0]) + Utility::pow<2>(vec[1]) + Utility::pow<2>(vec[2]);
-    mag = std::sqrt(mag);
+    mag = sqrt(mag);
 
     for (const auto j : make_range(Moose::dim))
       _mo(i * LIBMESH_DIM + j) = vec[j] / mag;
@@ -105,7 +114,7 @@ CrystalPlasticitySlipRate::getSlipSystems()
     for (const auto j : make_range(Moose::dim))
       mag += _mo(i * LIBMESH_DIM + j) * _no(i * LIBMESH_DIM + j);
 
-    if (std::abs(mag) > 1e-8)
+    if (abs(mag) > 1e-8)
       mooseError("CrystalPlasticitySlipRate Error: Slip direction and normal not orthonormal, "
                  "System number = ",
                  i,
@@ -114,3 +123,6 @@ CrystalPlasticitySlipRate::getSlipSystems()
 
   fileslipsys.close();
 }
+
+template class CrystalPlasticitySlipRateTempl<false>;
+template class CrystalPlasticitySlipRateTempl<true>;

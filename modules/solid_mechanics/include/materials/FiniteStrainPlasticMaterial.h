@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "ADComputeStressBase.h"
+
 // Original class author: A.M. Jokisaari,  O. Heinonen
 
 #include "ComputeStressBase.h"
@@ -21,35 +23,39 @@
  * and K is the yield stress, specified as a piecewise-linear function by the user.
  * Integration is performed in an incremental manner using Newton Raphson.
  */
-class FiniteStrainPlasticMaterial : public ComputeStressBase
+template <bool is_ad>
+class FiniteStrainPlasticMaterialTempl
+  : public std::conditional_t<is_ad, ADComputeStressBase, ComputeStressBase>
 {
+  using Base = std::conditional_t<is_ad, ADComputeStressBase, ComputeStressBase>;
+
 public:
   static InputParameters validParams();
 
-  FiniteStrainPlasticMaterial(const InputParameters & parameters);
+  FiniteStrainPlasticMaterialTempl(const InputParameters & parameters);
 
 protected:
-  virtual void computeQpStress();
-  virtual void initQpStatefulProperties();
+  virtual void computeQpStress() override;
+  virtual void initQpStatefulProperties() override;
   std::vector<Real> _yield_stress_vector;
-  MaterialProperty<RankTwoTensor> & _plastic_strain;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _plastic_strain;
   const MaterialProperty<RankTwoTensor> & _plastic_strain_old;
-  MaterialProperty<Real> & _eqv_plastic_strain;
+  GenericMaterialProperty<Real, is_ad> & _eqv_plastic_strain;
   const MaterialProperty<Real> & _eqv_plastic_strain_old;
   /// The old stress tensor
   const MaterialProperty<RankTwoTensor> & _stress_old;
-  const MaterialProperty<RankTwoTensor> & _strain_increment;
-  const MaterialProperty<RankTwoTensor> & _rotation_increment;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _strain_increment;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _rotation_increment;
   /// Name of the elasticity tensor material property
   const std::string _elasticity_tensor_name;
   /// Elasticity tensor material property
-  const MaterialProperty<RankFourTensor> & _elasticity_tensor;
+  const GenericMaterialProperty<RankFourTensor, is_ad> & _elasticity_tensor;
   Real _rtol;
   Real _ftol;
   Real _eptol;
 
   // outer and mixed product of the delta function tensors
-  RankFourTensor _deltaOuter, _deltaMixed;
+  GenericRankFourTensor<is_ad> _deltaOuter, _deltaMixed;
 
   /**
    * Implements the return map
@@ -71,11 +77,11 @@ protected:
   virtual void returnMap(const RankTwoTensor & sig_old,
                          const Real eqvpstrain_old,
                          const RankTwoTensor & plastic_strain_old,
-                         const RankTwoTensor & delta_d,
-                         const RankFourTensor & E_ijkl,
-                         RankTwoTensor & sig,
-                         Real & eqvpstrain,
-                         RankTwoTensor & plastic_strain);
+                         const GenericRankTwoTensor<is_ad> & delta_d,
+                         const GenericRankFourTensor<is_ad> & E_ijkl,
+                         GenericRankTwoTensor<is_ad> & sig,
+                         GenericReal<is_ad> & eqvpstrain,
+                         GenericRankTwoTensor<is_ad> & plastic_strain);
 
   /**
    * Calculates the yield function
@@ -83,34 +89,37 @@ protected:
    * @param yield_stress the current value of the yield stress
    * @return equivalentstress - yield_stress
    */
-  virtual Real yieldFunction(const RankTwoTensor & stress, const Real yield_stress);
+  virtual GenericReal<is_ad> yieldFunction(const GenericRankTwoTensor<is_ad> & stress,
+                                           const GenericReal<is_ad> yield_stress);
 
   /**
    * Derivative of yieldFunction with respect to the stress
    */
-  virtual RankTwoTensor dyieldFunction_dstress(const RankTwoTensor & stress);
+  virtual GenericRankTwoTensor<is_ad>
+  dyieldFunction_dstress(const GenericRankTwoTensor<is_ad> & stress);
 
   /**
    * Derivative of yieldFunction with respect to the equivalent plastic strain
    */
-  virtual Real dyieldFunction_dinternal(const Real equivalent_plastic_strain);
+  virtual GenericReal<is_ad>
+  dyieldFunction_dinternal(const GenericReal<is_ad> equivalent_plastic_strain);
 
   /**
    * Flow potential, which in this case is just dyieldFunction_dstress
    * because we are doing associative flow, and hence does not depend
    * on the internal hardening parameter equivalent_plastic_strain
    */
-  virtual RankTwoTensor flowPotential(const RankTwoTensor & stress);
+  virtual GenericRankTwoTensor<is_ad> flowPotential(const GenericRankTwoTensor<is_ad> & stress);
 
   /**
    * The internal potential.  For associative J2 plasticity this is just -1
    */
-  virtual Real internalPotential();
+  virtual GenericReal<is_ad> internalPotential();
 
   /**
    * Equivalent stress
    */
-  Real getSigEqv(const RankTwoTensor & stress);
+  GenericReal<is_ad> getSigEqv(const GenericRankTwoTensor<is_ad> & stress);
 
   /**
    * Evaluates the derivative d(resid_ij)/d(sig_kl), where
@@ -120,22 +129,32 @@ protected:
    * @param flow_incr consistency parameter
    * @param dresid_dsig the required derivative (this is an output variable)
    */
-  virtual void getJac(const RankTwoTensor & sig,
-                      const RankFourTensor & E_ijkl,
-                      Real flow_incr,
-                      RankFourTensor & dresid_dsig);
+  virtual void getJac(const GenericRankTwoTensor<is_ad> & sig,
+                      const GenericRankFourTensor<is_ad> & E_ijkl,
+                      GenericReal<is_ad> flow_incr,
+                      GenericRankFourTensor<is_ad> & dresid_dsig);
 
   /**
    * yield stress as a function of equivalent plastic strain.
    * This is a piecewise linear function entered by the user in the yield_stress vector
    */
-  Real getYieldStress(const Real equivalent_plastic_strain);
+  GenericReal<is_ad> getYieldStress(const GenericReal<is_ad> equivalent_plastic_strain);
 
   /**
    * d(yieldstress)/d(equivalent plastic strain)
    */
-  Real getdYieldStressdPlasticStrain(const Real equivalent_plastic_strain);
+  GenericReal<is_ad>
+  getdYieldStressdPlasticStrain(const GenericReal<is_ad> equivalent_plastic_strain);
 
   /// make i,j,k,l available as tensor indices for mixedProduct
   usingTensorIndices(i_, j_, k_, l_);
+
+  using Base::_base_name;
+  using Base::_elastic_strain;
+  using Base::_mechanical_strain;
+  using Base::_qp;
+  using Base::_stress;
 };
+
+using FiniteStrainPlasticMaterial = FiniteStrainPlasticMaterialTempl<false>;
+using ADFiniteStrainPlasticMaterial = FiniteStrainPlasticMaterialTempl<true>;

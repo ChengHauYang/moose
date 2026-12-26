@@ -16,12 +16,16 @@
  * ComputeVariableEigenstrain computes an Eigenstrain that is a function of
  * variables defined by a base tensor and a scalar function defined in a Derivative Material.
  */
-class ComputeVariableEigenstrain : public DerivativeMaterialInterface<ComputeEigenstrain>
+template <bool is_ad>
+class ComputeVariableEigenstrainTempl
+  : public DerivativeMaterialInterface<ComputeEigenstrainTempl<is_ad>>
 {
+  using Base = DerivativeMaterialInterface<ComputeEigenstrainTempl<is_ad>>;
+
 public:
   static InputParameters validParams();
 
-  ComputeVariableEigenstrain(const InputParameters & parameters);
+  ComputeVariableEigenstrainTempl(const InputParameters & parameters);
 
 protected:
   virtual void computeQpEigenstrain();
@@ -30,12 +34,22 @@ protected:
   const unsigned int _num_args;
 
   /// first derivatives of the prefactor w.r.t. to the args
-  std::vector<const MaterialProperty<Real> *> _dprefactor;
+  std::vector<const GenericMaterialProperty<Real, is_ad> *> _dprefactor;
   /// second derivatives of the prefactor w.r.t. to the args
-  std::vector<std::vector<const MaterialProperty<Real> *>> _d2prefactor;
+  std::vector<std::vector<const GenericMaterialProperty<Real, is_ad> *>> _d2prefactor;
 
   /// first derivatives of the elastic strain w.r.t. to the args
-  std::vector<MaterialProperty<RankTwoTensor> *> _delastic_strain;
+  std::vector<GenericMaterialProperty<RankTwoTensor, is_ad> *> _delastic_strain;
   /// second derivatives of the elastic strain w.r.t. to the args
-  std::vector<std::vector<MaterialProperty<RankTwoTensor> *>> _d2elastic_strain;
+  std::vector<std::vector<GenericMaterialProperty<RankTwoTensor, is_ad> *>> _d2elastic_strain;
+
+  /// Named temperature or field derivatives consumed by fracture integrals.
+  std::vector<ADMaterialProperty<RankTwoTensor> *> _deigenstrain;
+
+  using Base::_base_name;
+  using Base::_eigen_base_tensor;
+  using Base::_qp;
 };
+
+using ComputeVariableEigenstrain = ComputeVariableEigenstrainTempl<false>;
+using ADComputeVariableEigenstrain = ComputeVariableEigenstrainTempl<true>;

@@ -18,23 +18,27 @@
 /**
  * ComputeDeformGradBasedStress computes stress based on lagrangian strain definition
  */
-class ComputeDeformGradBasedStress : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class ComputeDeformGradBasedStressTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  ComputeDeformGradBasedStress(const InputParameters & parameters);
+  ComputeDeformGradBasedStressTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties();
   virtual void computeQpProperties();
   virtual void computeQpStress();
 
-  const MaterialProperty<RankTwoTensor> & _deformation_gradient;
-  const MaterialProperty<RankFourTensor> & _elasticity_tensor;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _deformation_gradient;
+  const GenericMaterialProperty<RankFourTensor, is_ad> & _elasticity_tensor;
 
   /// The stress tensor to be calculated
-  MaterialProperty<RankTwoTensor> & _stress;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _stress;
 
-  MaterialProperty<RankFourTensor> & _Jacobian_mult;
+  GenericMaterialProperty<RankFourTensor, is_ad> & _Jacobian_mult;
 };
+
+using ComputeDeformGradBasedStress = ComputeDeformGradBasedStressTempl<false>;
+using ADComputeDeformGradBasedStress = ComputeDeformGradBasedStressTempl<true>;

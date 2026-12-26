@@ -14,17 +14,18 @@
 /**
  * Crystal plasticity state variable userobject class.
  */
-class CrystalPlasticityStateVariable : public CrystalPlasticityUOBase
+template <bool is_ad>
+class CrystalPlasticityStateVariableTempl : public CrystalPlasticityUOBase
 {
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityStateVariable(const InputParameters & parameters);
+  CrystalPlasticityStateVariableTempl(const InputParameters & parameters);
 
   virtual bool updateStateVariable(unsigned int qp,
                                    Real dt,
-                                   std::vector<Real> & val,
-                                   std::vector<Real> & val_old) const;
+                                   std::vector<GenericReal<is_ad>> & val,
+                                   std::vector<GenericReal<is_ad>> & val_old) const;
   virtual void initSlipSysProps(std::vector<Real> & val, const Point & q_point) const;
 
 protected:
@@ -37,9 +38,10 @@ protected:
 
   unsigned int _num_mat_state_var_evol_rate_comps;
 
-  std::vector<const MaterialProperty<std::vector<Real>> *> _mat_prop_state_var_evol_rate_comps;
+  std::vector<const GenericMaterialProperty<std::vector<Real>, is_ad> *>
+      _mat_prop_state_var_evol_rate_comps;
 
-  const MaterialProperty<std::vector<Real>> & _mat_prop_state_var;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_state_var;
 
   /// File should contain initial values of the state variable.
   FileName _state_variable_file_name;
@@ -66,3 +68,6 @@ protected:
   /// Scale factor of individual component
   std::vector<Real> _scale_factor;
 };
+
+using CrystalPlasticityStateVariable = CrystalPlasticityStateVariableTempl<false>;
+using ADCrystalPlasticityStateVariable = CrystalPlasticityStateVariableTempl<true>;

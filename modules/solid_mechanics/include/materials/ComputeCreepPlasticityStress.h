@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "ADComputeMultipleInelasticStress.h"
+
 #include "ComputeMultipleInelasticStressBase.h"
 #include "IsotropicPlasticityStressUpdate.h"
 #include "PowerLawCreepStressUpdate.h"
@@ -26,12 +28,18 @@
  * happens for both materials simultaneously rather than with a staggered approach.
  */
 
-class ComputeCreepPlasticityStress : public ComputeMultipleInelasticStressBase
+template <bool is_ad>
+class ComputeCreepPlasticityStressTempl
+  : public std::
+        conditional_t<is_ad, ADComputeMultipleInelasticStress, ComputeMultipleInelasticStressBase>
 {
+  using Base = std::
+      conditional_t<is_ad, ADComputeMultipleInelasticStress, ComputeMultipleInelasticStressBase>;
+
 public:
   static InputParameters validParams();
 
-  ComputeCreepPlasticityStress(const InputParameters & parameters);
+  ComputeCreepPlasticityStressTempl(const InputParameters & parameters);
 
   virtual void initialSetup() override;
 
@@ -48,20 +56,48 @@ protected:
    * @param combined_inelastic_strain_increment The inelastic part of _strain_increment[_qp] after
    * the iterative process has converged.
    */
-  virtual void updateQpState(RankTwoTensor & elastic_strain_increment,
-                             RankTwoTensor & combined_inelastic_strain_increment) override;
+  virtual void
+  updateQpState(GenericRankTwoTensor<is_ad> & elastic_strain_increment,
+                GenericRankTwoTensor<is_ad> & combined_inelastic_strain_increment) override;
 
-  void computeStress(const RankTwoTensor & elastic_strain_increment, RankTwoTensor & stress);
+  void updateModel(unsigned int i, GenericRankTwoTensor<is_ad> & strain);
+  void computeStress(const GenericRankTwoTensor<is_ad> & elastic_strain_increment,
+                     GenericRankTwoTensor<is_ad> & stress);
   void computeTangentOperators();
-  void computeInelasticStrainIncrements(Real effective_trial_stress,
-                                        const RankTwoTensor & deviatoric_trial_stress);
+  void
+  computeInelasticStrainIncrements(GenericReal<is_ad> effective_trial_stress,
+                                   const GenericRankTwoTensor<is_ad> & deviatoric_trial_stress);
   void finalizeConstitutiveModels();
 
-  PowerLawCreepStressUpdate * _creep_model;
-  IsotropicPlasticityStressUpdate * _plasticity_model;
+  PowerLawCreepStressUpdateTempl<is_ad> * _creep_model;
+  IsotropicPlasticityStressUpdateTempl<is_ad> * _plasticity_model;
 
-  Real _effective_creep_strain_increment;
-  Real _effective_plastic_strain_increment;
+  GenericReal<is_ad> _effective_creep_strain_increment;
+  GenericReal<is_ad> _effective_plastic_strain_increment;
 
-  std::array<RankTwoTensor, 2> _inelastic_strain_increment;
+  std::array<GenericRankTwoTensor<is_ad>, 2> _inelastic_strain_increment;
+
+  using Base::_absolute_tolerance;
+  using Base::_console;
+  using Base::_damage_model;
+  using Base::_elastic_strain_old;
+  using Base::_elasticity_tensor;
+  using Base::_internal_solve_full_iteration_history;
+  using Base::_is_elasticity_tensor_guaranteed_isotropic;
+  using Base::_material_timestep_limit;
+  using Base::_max_iterations;
+  using Base::_models;
+  using Base::_name;
+  using Base::_num_models;
+  using Base::_perform_finite_strain_rotations;
+  using Base::_qp;
+  using Base::_relative_tolerance;
+  using Base::_strain_increment;
+  using Base::_stress;
+  using Base::_stress_old;
+  using Base::_t;
+  using Base::_undamaged_stress_old;
 };
+
+using ComputeCreepPlasticityStress = ComputeCreepPlasticityStressTempl<false>;
+using ADComputeCreepPlasticityStress = ComputeCreepPlasticityStressTempl<true>;

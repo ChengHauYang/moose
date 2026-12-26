@@ -10,9 +10,11 @@
 #include "ComputeCrackedStress.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeCrackedStress);
+registerMooseObject("SolidMechanicsApp", ADComputeCrackedStress);
 
+template <bool is_ad>
 InputParameters
-ComputeCrackedStress::validParams()
+ComputeCrackedStressTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription("Computes energy and modifies the stress for phase field fracture");
@@ -35,51 +37,67 @@ ComputeCrackedStress::validParams()
   return params;
 }
 
-ComputeCrackedStress::ComputeCrackedStress(const InputParameters & parameters)
+template <bool is_ad>
+ComputeCrackedStressTempl<is_ad>::ComputeCrackedStressTempl(const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
-    _uncracked_base_name(getParam<std::string>("uncracked_base_name") + "_"),
-    _finite_strain_model(getParam<bool>("finite_strain_model")),
-    _use_current_hist(getParam<bool>("use_current_history_variable")),
-    _strain(
-        _finite_strain_model
-            ? getMaterialPropertyByName<RankTwoTensor>(_uncracked_base_name + "elastic_strain")
-            : getMaterialPropertyByName<RankTwoTensor>(_uncracked_base_name + "mechanical_strain")),
-    _uncracked_stress(getMaterialPropertyByName<RankTwoTensor>(_uncracked_base_name + "stress")),
-    _uncracked_Jacobian_mult(
-        getMaterialPropertyByName<RankFourTensor>(_uncracked_base_name + "Jacobian_mult")),
-    _c(coupledValue("c")),
-    _gc_prop(getMaterialProperty<Real>("gc_prop")),
-    _l(getMaterialProperty<Real>("l")),
-    _visco(getMaterialProperty<Real>("visco")),
-    _kdamage(getParam<Real>("kdamage")),
-    _stress(declareProperty<RankTwoTensor>(_base_name + "stress")),
-    _F(declareProperty<Real>(getParam<MaterialPropertyName>("F_name"))),
-    _dFdc(declarePropertyDerivative<Real>(getParam<MaterialPropertyName>("F_name"),
-                                          coupledName("c", 0))),
-    _d2Fdc2(declarePropertyDerivative<Real>(
-        getParam<MaterialPropertyName>("F_name"), coupledName("c", 0), coupledName("c", 0))),
-    _d2Fdcdstrain(declareProperty<RankTwoTensor>("d2Fdcdstrain")),
-    _dstress_dc(declarePropertyDerivative<RankTwoTensor>("stress", coupledName("c", 0))),
-    _hist(declareProperty<Real>("hist")),
-    _hist_old(getMaterialPropertyOld<Real>("hist")),
-    _Jacobian_mult(declareProperty<RankFourTensor>(_base_name + "Jacobian_mult")),
-    _kappa(declareProperty<Real>(getParam<MaterialPropertyName>("kappa_name"))),
-    _L(declareProperty<Real>(getParam<MaterialPropertyName>("mobility_name")))
+    _base_name(this->isParamValid("base_name")
+                   ? this->template getParam<std::string>("base_name") + "_"
+                   : ""),
+    _uncracked_base_name(this->template getParam<std::string>("uncracked_base_name") + "_"),
+    _finite_strain_model(this->template getParam<bool>("finite_strain_model")),
+    _use_current_hist(this->template getParam<bool>("use_current_history_variable")),
+    _strain(_finite_strain_model
+                ? this->template getGenericMaterialPropertyByName<RankTwoTensor, is_ad>(
+                      _uncracked_base_name + "elastic_strain")
+                : this->template getGenericMaterialPropertyByName<RankTwoTensor, is_ad>(
+                      _uncracked_base_name + "mechanical_strain")),
+    _uncracked_stress(this->template getGenericMaterialPropertyByName<RankTwoTensor, is_ad>(
+        _uncracked_base_name + "stress")),
+    _uncracked_Jacobian_mult(is_ad ? nullptr
+                                   : &this->template getMaterialPropertyByName<RankFourTensor>(
+                                         _uncracked_base_name + "Jacobian_mult")),
+    _c(this->template coupledGenericValue<is_ad>("c")),
+    _gc_prop(this->template getGenericMaterialProperty<Real, is_ad>("gc_prop")),
+    _l(this->template getGenericMaterialProperty<Real, is_ad>("l")),
+    _visco(this->template getGenericMaterialProperty<Real, is_ad>("visco")),
+    _kdamage(this->template getParam<Real>("kdamage")),
+    _stress(this->template declareGenericProperty<RankTwoTensor, is_ad>(_base_name + "stress")),
+    _F(this->template declareGenericProperty<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("F_name"))),
+    _dFdc(this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("F_name"), this->coupledName("c", 0))),
+    _d2Fdc2(this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("F_name"),
+        this->coupledName("c", 0),
+        this->coupledName("c", 0))),
+    _d2Fdcdstrain(this->template declareGenericProperty<RankTwoTensor, is_ad>("d2Fdcdstrain")),
+    _dstress_dc(this->template declarePropertyDerivative<RankTwoTensor, is_ad>(
+        "stress", this->coupledName("c", 0))),
+    _hist(this->template declareGenericProperty<Real, is_ad>("hist")),
+    _hist_old(this->template getMaterialPropertyOld<Real>("hist")),
+    _Jacobian_mult(
+        is_ad ? nullptr
+              : &this->template declareProperty<RankFourTensor>(_base_name + "Jacobian_mult")),
+    _kappa(this->template declareGenericProperty<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("kappa_name"))),
+    _L(this->template declareGenericProperty<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("mobility_name")))
 {
 }
 
+template <bool is_ad>
 void
-ComputeCrackedStress::initQpStatefulProperties()
+ComputeCrackedStressTempl<is_ad>::initQpStatefulProperties()
 {
   _stress[_qp].zero();
   _hist[_qp] = 0.0;
 }
 
+template <bool is_ad>
 void
-ComputeCrackedStress::computeQpProperties()
+ComputeCrackedStressTempl<is_ad>::computeQpProperties()
 {
-  const Real c = _c[_qp];
+  const auto c = _c[_qp];
 
   // Zero out values when c > 1
   Real cfactor = 1.0;
@@ -90,16 +108,17 @@ ComputeCrackedStress::computeQpProperties()
   RankFourTensor I4sym(RankFourTensor::initIdentitySymmetricFour);
   std::vector<Real> eigval;
   RankTwoTensor eigvec;
-  RankFourTensor Ppos = _uncracked_stress[_qp].positiveProjectionEigenDecomposition(eigval, eigvec);
+  RankFourTensor Ppos = MetaPhysicL::raw_value(_uncracked_stress[_qp])
+                            .positiveProjectionEigenDecomposition(eigval, eigvec);
   RankFourTensor Pneg = I4sym - Ppos;
 
   // Project the positive and negative stresses
-  RankTwoTensor stress0pos = Ppos * _uncracked_stress[_qp];
-  RankTwoTensor stress0neg = Pneg * _uncracked_stress[_qp];
+  auto stress0pos = Ppos * _uncracked_stress[_qp];
+  auto stress0neg = Pneg * _uncracked_stress[_qp];
 
   // Compute the positive and negative elastic energies
-  Real G0_pos = (stress0pos).doubleContraction(_strain[_qp]) / 2.0;
-  Real G0_neg = (stress0neg).doubleContraction(_strain[_qp]) / 2.0;
+  auto G0_pos = (stress0pos).doubleContraction(_strain[_qp]) / 2.0;
+  auto G0_neg = (stress0neg).doubleContraction(_strain[_qp]) / 2.0;
 
   // Update the history variable
   if (G0_pos > _hist_old[_qp])
@@ -107,19 +126,20 @@ ComputeCrackedStress::computeQpProperties()
   else
     _hist[_qp] = _hist_old[_qp];
 
-  Real hist_variable = _hist_old[_qp];
+  GenericReal<is_ad> hist_variable = _hist_old[_qp];
   if (_use_current_hist)
     hist_variable = _hist[_qp];
 
   // Compute degredation function and derivatives
-  Real h = cfactor * (1.0 - c) * (1.0 - c) * (1.0 - _kdamage) + _kdamage;
-  Real dhdc = -2.0 * cfactor * (1.0 - c) * (1.0 - _kdamage);
+  auto h = cfactor * (1.0 - c) * (1.0 - c) * (1.0 - _kdamage) + _kdamage;
+  auto dhdc = -2.0 * cfactor * (1.0 - c) * (1.0 - _kdamage);
   Real d2hdc2 = 2.0 * cfactor * (1.0 - _kdamage);
 
   // Compute stress and its derivatives
-  _stress[_qp] = (Ppos * h + Pneg) * _uncracked_stress[_qp];
+  _stress[_qp] = stress0pos * h + stress0neg;
   _dstress_dc[_qp] = stress0pos * dhdc;
-  _Jacobian_mult[_qp] = (Ppos * h + Pneg) * _uncracked_Jacobian_mult[_qp];
+  if constexpr (!is_ad)
+    (*_Jacobian_mult)[_qp] = (Ppos * h + Pneg) * (*_uncracked_Jacobian_mult)[_qp];
 
   // Compute energy and its derivatives
   _F[_qp] = hist_variable * h - G0_neg + _gc_prop[_qp] * c * c / (2 * _l[_qp]);
@@ -134,3 +154,6 @@ ComputeCrackedStress::computeQpProperties()
   _kappa[_qp] = _gc_prop[_qp] * _l[_qp];
   _L[_qp] = 1.0 / (_gc_prop[_qp] * _visco[_qp]);
 }
+
+template class ComputeCrackedStressTempl<false>;
+template class ComputeCrackedStressTempl<true>;

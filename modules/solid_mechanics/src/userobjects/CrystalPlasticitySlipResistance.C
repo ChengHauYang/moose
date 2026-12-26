@@ -9,8 +9,9 @@
 
 #include "CrystalPlasticitySlipResistance.h"
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticitySlipResistance::validParams()
+CrystalPlasticitySlipResistanceTempl<is_ad>::validParams()
 {
   InputParameters params = CrystalPlasticityUOBase::validParams();
   params.addClassDescription("Crystal plasticity slip resistance base class.  Override the virtual "
@@ -18,7 +19,12 @@ CrystalPlasticitySlipResistance::validParams()
   return params;
 }
 
-CrystalPlasticitySlipResistance::CrystalPlasticitySlipResistance(const InputParameters & parameters)
+template <bool is_ad>
+CrystalPlasticitySlipResistanceTempl<is_ad>::CrystalPlasticitySlipResistanceTempl(
+    const InputParameters & parameters)
   : CrystalPlasticityUOBase(parameters)
 {
 }
+
+template class CrystalPlasticitySlipResistanceTempl<false>;
+template class CrystalPlasticitySlipResistanceTempl<true>;

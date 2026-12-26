@@ -19,12 +19,13 @@
  * Computes energy and modifies the stress for phase field fracture. Can be used with any
  * constitutive model or elastic symmetry.
  */
-class ComputeCrackedStress : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class ComputeCrackedStressTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  ComputeCrackedStress(const InputParameters & parameters);
+  ComputeCrackedStressTempl(const InputParameters & parameters);
 
 protected:
   virtual void computeQpProperties();
@@ -42,48 +43,51 @@ protected:
   bool _use_current_hist;
 
   /// Mechanical_strain if finite_strain_model = false, otherwise elastic_strain
-  const MaterialProperty<RankTwoTensor> & _strain;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _strain;
 
   /// Uncracked stress calculated by another material
-  const MaterialProperty<RankTwoTensor> & _uncracked_stress;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _uncracked_stress;
 
   /// Uncracked Jacobian_mult calculated by another material
-  const MaterialProperty<RankFourTensor> & _uncracked_Jacobian_mult;
+  const MaterialProperty<RankFourTensor> * _uncracked_Jacobian_mult;
 
   /// Variable defining the phase field damage parameter
-  const VariableValue & _c;
+  const GenericVariableValue<is_ad> & _c;
 
   /// Critical energy release rate for fracture
-  const MaterialProperty<Real> & _gc_prop;
+  const GenericMaterialProperty<Real, is_ad> & _gc_prop;
 
   /// Characteristic length, controls damage zone thickness
-  const MaterialProperty<Real> & _l;
+  const GenericMaterialProperty<Real, is_ad> & _l;
 
   // Viscosity, defining how quickly the crack propagates
-  const MaterialProperty<Real> & _visco;
+  const GenericMaterialProperty<Real, is_ad> & _visco;
 
   /// Small number to avoid non-positive definiteness at or near complete damage
   Real _kdamage;
 
   /// Stress being computed by this kernel
-  MaterialProperty<RankTwoTensor> & _stress;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _stress;
 
-  MaterialProperty<Real> & _F;
-  MaterialProperty<Real> & _dFdc;
-  MaterialProperty<Real> & _d2Fdc2;
-  MaterialProperty<RankTwoTensor> & _d2Fdcdstrain;
-  MaterialProperty<RankTwoTensor> & _dstress_dc;
+  GenericMaterialProperty<Real, is_ad> & _F;
+  GenericMaterialProperty<Real, is_ad> & _dFdc;
+  GenericMaterialProperty<Real, is_ad> & _d2Fdc2;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _d2Fdcdstrain;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _dstress_dc;
 
   /// history variable storing the maximum positive deformation energy
-  MaterialProperty<Real> & _hist;
+  GenericMaterialProperty<Real, is_ad> & _hist;
   const MaterialProperty<Real> & _hist_old;
 
   /// derivative of stress w.r.t. strain (_dstress_dstrain)
-  MaterialProperty<RankFourTensor> & _Jacobian_mult;
+  MaterialProperty<RankFourTensor> * _Jacobian_mult;
 
   /// Property where the value for kappa will be defined
-  MaterialProperty<Real> & _kappa;
+  GenericMaterialProperty<Real, is_ad> & _kappa;
 
   /// Property where the value for L will be defined
-  MaterialProperty<Real> & _L;
+  GenericMaterialProperty<Real, is_ad> & _L;
 };
+
+using ComputeCrackedStress = ComputeCrackedStressTempl<false>;
+using ADComputeCrackedStress = ComputeCrackedStressTempl<true>;

@@ -10,32 +10,38 @@
 #include "HEVPEqvPlasticStrainRate.h"
 
 registerMooseObject("SolidMechanicsApp", HEVPEqvPlasticStrainRate);
+registerMooseObject("SolidMechanicsApp", ADHEVPEqvPlasticStrainRate);
 
+template <bool is_ad>
 InputParameters
-HEVPEqvPlasticStrainRate::validParams()
+HEVPEqvPlasticStrainRateTempl<is_ad>::validParams()
 {
-  InputParameters params = HEVPInternalVarRateUOBase::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<Real>("h_scaling", 1.0, "Scaling parameter");
   params.addClassDescription("User Object computing equivalent plastic strain rate");
   return params;
 }
 
-HEVPEqvPlasticStrainRate::HEVPEqvPlasticStrainRate(const InputParameters & parameters)
-  : HEVPInternalVarRateUOBase(parameters), _h(getParam<Real>("h_scaling"))
+template <bool is_ad>
+HEVPEqvPlasticStrainRateTempl<is_ad>::HEVPEqvPlasticStrainRateTempl(
+    const InputParameters & parameters)
+  : Base(parameters), _h(this->template getParam<Real>("h_scaling"))
 {
 }
 
+template <bool is_ad>
 bool
-HEVPEqvPlasticStrainRate::computeValue(unsigned int qp, Real & val) const
+HEVPEqvPlasticStrainRateTempl<is_ad>::computeValue(unsigned int qp, GenericReal<is_ad> & val) const
 {
   val = _h * _flow_rate[qp];
   return true;
 }
 
+template <bool is_ad>
 bool
-HEVPEqvPlasticStrainRate::computeDerivative(unsigned int /*qp*/,
-                                            const std::string & coupled_var_name,
-                                            Real & val) const
+HEVPEqvPlasticStrainRateTempl<is_ad>::computeDerivative(unsigned int /*qp*/,
+                                                        const std::string & coupled_var_name,
+                                                        GenericReal<is_ad> & val) const
 {
   val = 0;
 
@@ -44,3 +50,6 @@ HEVPEqvPlasticStrainRate::computeDerivative(unsigned int /*qp*/,
 
   return true;
 }
+
+template class HEVPEqvPlasticStrainRateTempl<false>;
+template class HEVPEqvPlasticStrainRateTempl<true>;

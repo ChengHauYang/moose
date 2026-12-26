@@ -34,10 +34,11 @@ class Cartesian
 {
 protected:
   /// Accumulate the contribution of the gradient operator in a given direction for a given tensor
-  void addGradOp(RankTwoTensor & G,
+  template <typename T>
+  void addGradOp(RankTwoTensorTempl<T> & G,
                  unsigned int component,
-                 const RealVectorValue & g,
-                 const Real & /*v*/,
+                 const libMesh::TypeVector<T> & g,
+                 const T & /*v*/,
                  const Point & /*p*/)
   {
     for (auto j : make_range(3))
@@ -49,10 +50,11 @@ class AxisymmetricCylindrical
 {
 protected:
   /// Accumulate the contribution of the gradient operator in a given direction for a given tensor
-  void addGradOp(RankTwoTensor & G,
+  template <typename T>
+  void addGradOp(RankTwoTensorTempl<T> & G,
                  unsigned int component,
-                 const RealVectorValue & g,
-                 const Real & v,
+                 const libMesh::TypeVector<T> & g,
+                 const T & v,
                  const Point & p)
   {
     for (auto j : make_range(2))
@@ -68,10 +70,11 @@ class CentrosymmetricSpherical
 {
 protected:
   /// Accumulate the contribution of the gradient operator in a given direction for a given tensor
-  void addGradOp(RankTwoTensor & G,
+  template <typename T>
+  void addGradOp(RankTwoTensorTempl<T> & G,
                  unsigned int /*component*/,
-                 const RealVectorValue & g,
-                 const Real & v,
+                 const libMesh::TypeVector<T> & g,
+                 const T & v,
                  const Point & p)
   {
     G(0, 0) += g(0);

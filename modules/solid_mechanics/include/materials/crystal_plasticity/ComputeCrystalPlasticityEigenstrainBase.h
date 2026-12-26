@@ -15,12 +15,15 @@
  * ComputeCrystalPlasticityEigenstrainBase is the base class for computing eigenstrain tensors in
  * crystal plasticity models
  */
-class ComputeCrystalPlasticityEigenstrainBase : public ComputeEigenstrainBase
+template <bool is_ad>
+class ComputeCrystalPlasticityEigenstrainBaseTempl : public ComputeEigenstrainBaseTempl<is_ad>
 {
+  using Base = ComputeEigenstrainBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  ComputeCrystalPlasticityEigenstrainBase(const InputParameters & parameters);
+  ComputeCrystalPlasticityEigenstrainBaseTempl(const InputParameters & parameters);
 
   /// Sets the value of the global variable _qp for inheriting classes
   void setQp(const unsigned int & qp);
@@ -31,8 +34,8 @@ public:
   /// We need to set initial values for deforamtion gradients too
   virtual void initQpStatefulProperties() override;
 
-  const RankTwoTensor getDeformationGradientInverse() const;
-  const RankTwoTensor getDeformationGradient() const;
+  const GenericRankTwoTensor<is_ad> getDeformationGradientInverse() const;
+  const GenericRankTwoTensor<is_ad> getDeformationGradient() const;
 
   ///@{ Retained as empty methods to avoid a warning from Material.C in framework. These methods are unused in all inheriting classes and should not be overwritten.
   virtual void resetQpProperties() final {}
@@ -50,7 +53,7 @@ protected:
   std::string _deformation_gradient_name;
 
   ///Stores the deformation gradient
-  MaterialProperty<RankTwoTensor> & _deformation_gradient;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _deformation_gradient;
   const MaterialProperty<RankTwoTensor> & _deformation_gradient_old;
 
   /// Substepping time step value used within the inheriting crystal plasticity eigenstrain calculations
@@ -61,4 +64,12 @@ protected:
    * Euler angle arguments in the ComputeElasticityTensor classes
    */
   const MaterialProperty<RankTwoTensor> & _crysrot;
+
+  using Base::_base_name;
+  using Base::_eigenstrain;
+  using Base::_qp;
 };
+
+using ComputeCrystalPlasticityEigenstrainBase = ComputeCrystalPlasticityEigenstrainBaseTempl<false>;
+using ADComputeCrystalPlasticityEigenstrainBase =
+    ComputeCrystalPlasticityEigenstrainBaseTempl<true>;

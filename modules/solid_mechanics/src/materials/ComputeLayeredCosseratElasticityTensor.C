@@ -13,11 +13,13 @@
 #include "RankTwoTensor.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeLayeredCosseratElasticityTensor);
+registerMooseObject("SolidMechanicsApp", ADComputeLayeredCosseratElasticityTensor);
 
+template <bool is_ad>
 InputParameters
-ComputeLayeredCosseratElasticityTensor::validParams()
+ComputeLayeredCosseratElasticityTensorTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeElasticityTensorBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Computes Cosserat elasticity and flexural bending rigidity tensors "
                              "relevant for simulations with layered materials.  The layering "
                              "direction is assumed to be perpendicular to the 'z' direction.");
@@ -32,24 +34,26 @@ ComputeLayeredCosseratElasticityTensor::validParams()
   return params;
 }
 
-ComputeLayeredCosseratElasticityTensor::ComputeLayeredCosseratElasticityTensor(
+template <bool is_ad>
+ComputeLayeredCosseratElasticityTensorTempl<is_ad>::ComputeLayeredCosseratElasticityTensorTempl(
     const InputParameters & parameters)
-  : ComputeElasticityTensorBase(parameters),
+  : Base(parameters),
     _Eijkl(RankFourTensor()),
     _Bijkl(RankFourTensor()),
     _Cijkl(RankFourTensor()),
-    _elastic_flexural_rigidity_tensor(
-        declareProperty<RankFourTensor>("elastic_flexural_rigidity_tensor")),
-    _compliance(declareProperty<RankFourTensor>(_base_name + "compliance_tensor"))
+    _elastic_flexural_rigidity_tensor(this->template declareGenericProperty<RankFourTensor, is_ad>(
+        "elastic_flexural_rigidity_tensor")),
+    _compliance(this->template declareGenericProperty<RankFourTensor, is_ad>(_base_name +
+                                                                             "compliance_tensor"))
 {
-  if (!isParamValid("elasticity_tensor_prefactor"))
-    issueGuarantee(_elasticity_tensor_name, Guarantee::CONSTANT_IN_TIME);
+  if (!this->isParamValid("elasticity_tensor_prefactor"))
+    this->issueGuarantee(_elasticity_tensor_name, Guarantee::CONSTANT_IN_TIME);
 
-  const Real E = getParam<Real>("young");
-  const Real nu = getParam<Real>("poisson");
-  const Real b = getParam<Real>("layer_thickness");
-  const Real kn = getParam<Real>("joint_normal_stiffness");
-  const Real ks = getParam<Real>("joint_shear_stiffness");
+  const Real E = this->template getParam<Real>("young");
+  const Real nu = this->template getParam<Real>("poisson");
+  const Real b = this->template getParam<Real>("layer_thickness");
+  const Real kn = this->template getParam<Real>("joint_normal_stiffness");
+  const Real ks = this->template getParam<Real>("joint_shear_stiffness");
 
   // shear modulus of solid
   const Real G = 0.5 * E / (1.0 + nu);
@@ -104,8 +108,9 @@ ComputeLayeredCosseratElasticityTensor::ComputeLayeredCosseratElasticityTensor(
   _Cijkl(2, 0, 2, 0) = _Cijkl(2, 1, 2, 1) = slip;
 }
 
+template <bool is_ad>
 void
-ComputeLayeredCosseratElasticityTensor::computeQpElasticityTensor()
+ComputeLayeredCosseratElasticityTensorTempl<is_ad>::computeQpElasticityTensor()
 {
   _elasticity_tensor[_qp] = _Eijkl;
   _elastic_flexural_rigidity_tensor[_qp] = _Bijkl;
@@ -114,3 +119,6 @@ ComputeLayeredCosseratElasticityTensor::computeQpElasticityTensor()
   if (_prefactor_function)
     _compliance[_qp] /= _prefactor_function->value(_t, _q_point[_qp]);
 }
+
+template class ComputeLayeredCosseratElasticityTensorTempl<false>;
+template class ComputeLayeredCosseratElasticityTensorTempl<true>;

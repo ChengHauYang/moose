@@ -17,17 +17,19 @@
  * The virtual functions written below must be
  * over-ridden in derived classes to provide actual values
  */
-class CrystalPlasticitySlipRate : public CrystalPlasticityUOBase
+template <bool is_ad>
+class CrystalPlasticitySlipRateTempl : public CrystalPlasticityUOBase
 {
 public:
   static InputParameters validParams();
 
-  CrystalPlasticitySlipRate(const InputParameters & parameters);
+  CrystalPlasticitySlipRateTempl(const InputParameters & parameters);
 
   virtual void calcFlowDirection(unsigned int qp,
                                  std::vector<RankTwoTensor> & flow_direction) const = 0;
-  virtual bool calcSlipRate(unsigned qp, Real dt, std::vector<Real> & val) const = 0;
-  virtual bool calcSlipRateDerivative(unsigned qp, Real dt, std::vector<Real> & val) const = 0;
+  virtual bool calcSlipRate(unsigned qp, Real dt, std::vector<GenericReal<is_ad>> & val) const = 0;
+  virtual bool
+  calcSlipRateDerivative(unsigned qp, Real dt, std::vector<GenericReal<is_ad>> & val) const = 0;
 
 protected:
   virtual void getSlipSystems();
@@ -64,3 +66,6 @@ protected:
   /// Crystal rotation
   const MaterialProperty<RankTwoTensor> & _crysrot;
 };
+
+using CrystalPlasticitySlipRate = CrystalPlasticitySlipRateTempl<false>;
+using ADCrystalPlasticitySlipRate = CrystalPlasticitySlipRateTempl<true>;

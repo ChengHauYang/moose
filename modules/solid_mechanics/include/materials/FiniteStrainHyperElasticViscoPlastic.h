@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "ADComputeStressBase.h"
+
 #include "ComputeStressBase.h"
 #include "HEVPFlowRateUOBase.h"
 #include "HEVPStrengthUOBase.h"
@@ -25,12 +27,18 @@
  * Flow directions - functions of strengths and PK2 stress
  * The associated derivatives from user objects are assembled and the system is solved using NR
  */
-class FiniteStrainHyperElasticViscoPlastic : public ComputeStressBase
+template <bool is_ad>
+class FiniteStrainHyperElasticViscoPlasticTempl
+  : public std::
+        conditional_t<is_ad, DerivativeMaterialInterface<ADComputeStressBase>, ComputeStressBase>
 {
+  using Base = std::
+      conditional_t<is_ad, DerivativeMaterialInterface<ADComputeStressBase>, ComputeStressBase>;
+
 public:
   static InputParameters validParams();
 
-  FiniteStrainHyperElasticViscoPlastic(const InputParameters & parameters);
+  FiniteStrainHyperElasticViscoPlasticTempl(const InputParameters & parameters);
 
 protected:
   /**
@@ -45,8 +53,9 @@ protected:
 
   /// This function initializes properties for each user object
   template <typename T>
-  void
-  initProp(const std::vector<UserObjectName> &, unsigned int, std::vector<MaterialProperty<T> *> &);
+  void initProp(const std::vector<UserObjectName> &,
+                unsigned int,
+                std::vector<GenericMaterialProperty<T, is_ad> *> &);
 
   /**
    * This function initializes old for stateful properties associated with user object
@@ -125,7 +134,7 @@ protected:
   virtual void computeElasticPlasticDeformGrad();
 
   /// Computes norm of residual vector
-  virtual Real computeNorm(const std::vector<Real> &);
+  virtual Real computeNorm(const std::vector<GenericReal<is_ad>> &);
 
   /// Update flow rate
   virtual void updateFlowRate();
@@ -179,64 +188,74 @@ protected:
   unsigned int _num_int_var_rate_uos;
 
   /// Flow rate user objects
-  std::vector<const HEVPFlowRateUOBase *> _flow_rate_uo;
+  std::vector<const HEVPFlowRateUOBaseTempl<is_ad> *> _flow_rate_uo;
   /// Strength user objects
-  std::vector<const HEVPStrengthUOBase *> _strength_uo;
+  std::vector<const HEVPStrengthUOBaseTempl<is_ad> *> _strength_uo;
   /// Internal variable user objects
-  std::vector<const HEVPInternalVarUOBase *> _int_var_uo;
+  std::vector<const HEVPInternalVarUOBaseTempl<is_ad> *> _int_var_uo;
   /// Internal variable rate user objects
-  std::vector<const HEVPInternalVarRateUOBase *> _int_var_rate_uo;
+  std::vector<const HEVPInternalVarRateUOBaseTempl<is_ad> *> _int_var_rate_uo;
 
   std::string _pk2_prop_name;
-  MaterialProperty<RankTwoTensor> & _pk2;
-  MaterialProperty<RankTwoTensor> & _fp;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _pk2;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _fp;
   const MaterialProperty<RankTwoTensor> & _fp_old;
-  MaterialProperty<RankTwoTensor> & _ce;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _ce;
 
   /// Name of the elasticity tensor material property
   const std::string _elasticity_tensor_name;
   /// Elasticity tensor material property
-  const MaterialProperty<RankFourTensor> & _elasticity_tensor;
-  const MaterialProperty<RankTwoTensor> & _deformation_gradient;
+  const GenericMaterialProperty<RankFourTensor, is_ad> & _elasticity_tensor;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _deformation_gradient;
   const MaterialProperty<RankTwoTensor> & _deformation_gradient_old;
-  const MaterialProperty<RankTwoTensor> & _rotation_increment;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _rotation_increment;
 
-  std::vector<MaterialProperty<Real> *> _flow_rate_prop;
-  std::vector<MaterialProperty<Real> *> _strength_prop;
-  std::vector<MaterialProperty<Real> *> _int_var_stateful_prop;
+  std::vector<GenericMaterialProperty<Real, is_ad> *> _flow_rate_prop;
+  std::vector<GenericMaterialProperty<Real, is_ad> *> _strength_prop;
+  std::vector<GenericMaterialProperty<Real, is_ad> *> _int_var_stateful_prop;
   std::vector<const MaterialProperty<Real> *> _int_var_stateful_prop_old;
-  std::vector<MaterialProperty<Real> *> _int_var_rate_prop;
+  std::vector<GenericMaterialProperty<Real, is_ad> *> _int_var_rate_prop;
   std::vector<Real> _int_var_old;
+  std::vector<GenericReal<is_ad>> _substep_state;
 
-  RankTwoTensor _dfgrd_tmp;
-  RankTwoTensor _fp_tmp_inv, _fp_tmp_old_inv;
-  RankTwoTensor _fe, _ee;
-  RankTwoTensor _pk2_fet, _fe_pk2;
-  RankFourTensor _dpk2_dce, _dpk2_dfe, _dfe_dfpinv, _dpk2_dfpinv;
-  RankFourTensor _dee_dce, _dce_dfe, _dfe_df;
-  RankFourTensor _tan_mod, _df_dstretch_inc;
+  GenericRankTwoTensor<is_ad> _dfgrd_tmp;
+  GenericRankTwoTensor<is_ad> _fp_tmp_inv, _fp_tmp_old_inv;
+  GenericRankTwoTensor<is_ad> _fe, _ee;
+  GenericRankTwoTensor<is_ad> _pk2_fet, _fe_pk2;
+  GenericRankFourTensor<is_ad> _dpk2_dce, _dpk2_dfe, _dfe_dfpinv, _dpk2_dfpinv;
+  GenericRankFourTensor<is_ad> _dee_dce, _dce_dfe, _dfe_df;
+  GenericRankFourTensor<is_ad> _tan_mod, _df_dstretch_inc;
 
-  std::vector<RankTwoTensor> _flow_dirn;
-  std::vector<RankTwoTensor> _dflowrate_dpk2;
-  std::vector<RankTwoTensor> _dpk2_dflowrate;
-  std::vector<RankTwoTensor> _dfpinv_dflowrate;
+  std::vector<GenericRankTwoTensor<is_ad>> _flow_dirn;
+  std::vector<GenericRankTwoTensor<is_ad>> _dflowrate_dpk2;
+  std::vector<GenericRankTwoTensor<is_ad>> _dpk2_dflowrate;
+  std::vector<GenericRankTwoTensor<is_ad>> _dfpinv_dflowrate;
 
-  DenseVector<Real> _dflow_rate;
-  DenseVector<Real> _flow_rate;
-  DenseVector<Real> _resid;
+  DenseVector<GenericReal<is_ad>> _dflow_rate;
+  DenseVector<GenericReal<is_ad>> _flow_rate;
+  DenseVector<GenericReal<is_ad>> _resid;
 
   /// Jacobian variables
-  std::vector<DenseVector<Real>> _dintvarrate_dflowrate;
-  std::vector<DenseVector<Real>> _dintvar_dflowrate_tmp;
+  std::vector<DenseVector<GenericReal<is_ad>>> _dintvarrate_dflowrate;
+  std::vector<DenseVector<GenericReal<is_ad>>> _dintvar_dflowrate_tmp;
 
-  DenseMatrix<Real> _dintvarrate_dintvar;
-  DenseMatrix<Real> _dintvar_dintvarrate;
-  DenseMatrix<Real> _dintvar_dintvar;
-  DenseMatrix<Real> _dintvar_dflowrate;
-  DenseMatrix<Real> _dstrength_dintvar;
-  DenseMatrix<Real> _dflowrate_dstrength;
-  DenseVector<Real> _dintvar_dintvar_x;
-  DenseMatrix<Real> _jac;
+  DenseMatrix<GenericReal<is_ad>> _dintvarrate_dintvar;
+  DenseMatrix<GenericReal<is_ad>> _dintvar_dintvarrate;
+  DenseMatrix<GenericReal<is_ad>> _dintvar_dintvar;
+  DenseMatrix<GenericReal<is_ad>> _dintvar_dflowrate;
+  DenseMatrix<GenericReal<is_ad>> _dstrength_dintvar;
+  DenseMatrix<GenericReal<is_ad>> _dflowrate_dstrength;
+  DenseVector<GenericReal<is_ad>> _dintvar_dintvar_x;
+  DenseMatrix<GenericReal<is_ad>> _jac;
 
   Real _dt_substep;
+
+  using Base::_base_name;
+  using Base::_dt;
+  using Base::_q_point;
+  using Base::_qp;
+  using Base::_stress;
 };
+
+using FiniteStrainHyperElasticViscoPlastic = FiniteStrainHyperElasticViscoPlasticTempl<false>;
+using ADFiniteStrainHyperElasticViscoPlastic = FiniteStrainHyperElasticViscoPlasticTempl<true>;

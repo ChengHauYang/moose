@@ -10,11 +10,13 @@
 #include "ComputeCrystalPlasticityVolumetricEigenstrain.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeCrystalPlasticityVolumetricEigenstrain);
+registerMooseObject("SolidMechanicsApp", ADComputeCrystalPlasticityVolumetricEigenstrain);
 
+template <bool is_ad>
 InputParameters
-ComputeCrystalPlasticityVolumetricEigenstrain::validParams()
+ComputeCrystalPlasticityVolumetricEigenstrainTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeCrystalPlasticityEigenstrainBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Computes the deformation gradient from the volumetric eigenstrain "
                              "due to spherical voids in a crystal plasticity simulation");
   params.addRequiredParam<MaterialPropertyName>(
@@ -27,19 +29,24 @@ ComputeCrystalPlasticityVolumetricEigenstrain::validParams()
   return params;
 }
 
-ComputeCrystalPlasticityVolumetricEigenstrain::ComputeCrystalPlasticityVolumetricEigenstrain(
-    const InputParameters & parameters)
-  : DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBase>(parameters),
-    _void_density(getMaterialProperty<Real>("spherical_void_number_density")),
-    _void_density_old(getMaterialPropertyOld<Real>("spherical_void_number_density")),
-    _void_radius(getMaterialProperty<Real>("mean_spherical_void_radius")),
-    _void_radius_old(getMaterialPropertyOld<Real>("mean_spherical_void_radius")),
-    _equivalent_linear_change(declareProperty<Real>("equivalent_linear_change"))
+template <bool is_ad>
+ComputeCrystalPlasticityVolumetricEigenstrainTempl<
+    is_ad>::ComputeCrystalPlasticityVolumetricEigenstrainTempl(const InputParameters & parameters)
+  : Base(parameters),
+    _void_density(
+        this->template getGenericMaterialProperty<Real, is_ad>("spherical_void_number_density")),
+    _void_density_old(this->template getMaterialPropertyOld<Real>("spherical_void_number_density")),
+    _void_radius(
+        this->template getGenericMaterialProperty<Real, is_ad>("mean_spherical_void_radius")),
+    _void_radius_old(this->template getMaterialPropertyOld<Real>("mean_spherical_void_radius")),
+    _equivalent_linear_change(
+        this->template declareGenericProperty<Real, is_ad>("equivalent_linear_change"))
 {
 }
 
+template <bool is_ad>
 void
-ComputeCrystalPlasticityVolumetricEigenstrain::computeQpDeformationGradient()
+ComputeCrystalPlasticityVolumetricEigenstrainTempl<is_ad>::computeQpDeformationGradient()
 {
   // check that the values of the radius and the density are both positive
   if (_void_radius[_qp] < 0.0)
@@ -53,33 +60,46 @@ ComputeCrystalPlasticityVolumetricEigenstrain::computeQpDeformationGradient()
         _void_density[_qp],
         ". This value is non-physical and violates the assumptions of this eigenstrain class");
 
-  // compute the linear commponent of the current and old volume due to the voids
+  // compute the linear component of the current and old volume due to the voids
   _equivalent_linear_change[_qp] =
       computeLinearComponentVolume(_void_radius[_qp], _void_density[_qp]);
-  Real previous_linear =
+  GenericReal<is_ad> previous_linear =
       computeLinearComponentVolume(_void_radius_old[_qp], _void_density_old[_qp]);
 
-  const Real linear_increment = _equivalent_linear_change[_qp] - previous_linear;
+  const GenericReal<is_ad> linear_increment = _equivalent_linear_change[_qp] - previous_linear;
 
   // scale by the ratio of the substep to full time step for consistency
   // in cases where substepping is used
-  RankTwoTensor eigenstrain = RankTwoTensor::Identity() * linear_increment * _substep_dt / _dt;
+  GenericRankTwoTensor<is_ad> eigenstrain =
+      GenericRankTwoTensor<is_ad>::Identity() * linear_increment * _substep_dt / _dt;
 
   // Rotate the eigenstrain for the crystal deformation gradient with Euler angles
-  RankTwoTensor residual_equivalent_volumetric_expansion_increment =
-      RankTwoTensor::Identity() - eigenstrain.rotated(_crysrot[_qp]);
+  GenericRankTwoTensor<is_ad> residual_equivalent_volumetric_expansion_increment =
+      GenericRankTwoTensor<is_ad>::Identity() -
+      eigenstrain.rotated(GenericRankTwoTensor<is_ad>(_crysrot[_qp]));
 
   _deformation_gradient[_qp] =
       residual_equivalent_volumetric_expansion_increment.inverse() * _deformation_gradient_old[_qp];
 }
 
-Real
-ComputeCrystalPlasticityVolumetricEigenstrain::computeLinearComponentVolume(const Real & radius,
-                                                                            const Real & density)
+template <bool is_ad>
+GenericReal<is_ad>
+ComputeCrystalPlasticityVolumetricEigenstrainTempl<is_ad>::computeLinearComponentVolume(
+    const GenericReal<is_ad> & radius, const GenericReal<is_ad> & density)
 {
-  const Real cb_radius = Utility::pow<3>(radius);
-  const Real volume = 4.0 * (libMesh::pi)*cb_radius * density / 3.0;
-  const Real linear_component = std::cbrt(volume);
-
-  return linear_component;
+  using std::cbrt;
+  // Old densities can be negative before the first temperature update, so use a real cube root.
+  if constexpr (is_ad)
+  {
+    // Keep the radius derivative at zero radius. At zero density the density derivative is
+    // singular, so use zero sensitivity for the void-free state.
+    if (density == 0.0)
+      return 0.0;
+    return radius * cbrt(4.0 * libMesh::pi * density / 3.0);
+  }
+  else
+    return cbrt(4.0 * libMesh::pi * Utility::pow<3>(radius) * density / 3.0);
 }
+
+template class ComputeCrystalPlasticityVolumetricEigenstrainTempl<false>;
+template class ComputeCrystalPlasticityVolumetricEigenstrainTempl<true>;

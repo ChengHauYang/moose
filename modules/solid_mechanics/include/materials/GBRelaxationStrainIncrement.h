@@ -17,18 +17,22 @@
  * GBRelaxationStrainIncrement computes strain increment due to lattice relaxation at GB
  * Forest et. al. MSMSE 2015
  */
-class GBRelaxationStrainIncrement : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class GBRelaxationStrainIncrementTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  GBRelaxationStrainIncrement(const InputParameters & parameters);
+  GBRelaxationStrainIncrementTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties();
   virtual void computeQpProperties();
 
-  const MaterialProperty<Real> & _prefactor;
-  const MaterialProperty<RankTwoTensor> & _gb_normal_tensor;
-  MaterialProperty<RankTwoTensor> & _strain_increment;
+  const GenericMaterialProperty<Real, is_ad> & _prefactor;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _gb_normal_tensor;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _strain_increment;
 };
+
+using GBRelaxationStrainIncrement = GBRelaxationStrainIncrementTempl<false>;
+using ADGBRelaxationStrainIncrement = GBRelaxationStrainIncrementTempl<true>;

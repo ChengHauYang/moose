@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "ADComputeStressBase.h"
+
 #include "ComputeStressBase.h"
 
 #include "CrystalPlasticitySlipRate.h"
@@ -30,12 +32,16 @@
  * Slip resistance - calcuate slip resistances (derive from CrystalPlasticitySlipResistances)
  * Slip rates - calcuate flow direction and slip rates (derive from CrystalPlasticitySlipRates)
  */
-class FiniteStrainUObasedCP : public ComputeStressBase
+template <bool is_ad>
+class FiniteStrainUObasedCPTempl
+  : public std::conditional_t<is_ad, ADComputeStressBase, ComputeStressBase>
 {
+  using Base = std::conditional_t<is_ad, ADComputeStressBase, ComputeStressBase>;
+
 public:
   static InputParameters validParams();
 
-  FiniteStrainUObasedCP(const InputParameters & parameters);
+  FiniteStrainUObasedCPTempl(const InputParameters & parameters);
 
 protected:
   /**
@@ -142,7 +148,7 @@ protected:
   /**
    * performs the line search update
    */
-  bool lineSearchUpdate(const Real rnorm_prev, const RankTwoTensor);
+  bool lineSearchUpdate(const Real rnorm_prev, const GenericRankTwoTensor<is_ad>);
 
   /**
    * evaluates convergence of state variables.
@@ -150,31 +156,33 @@ protected:
   virtual bool isStateVariablesConverged();
 
   /// User objects that define the slip rate
-  std::vector<const CrystalPlasticitySlipRate *> _uo_slip_rates;
+  std::vector<const CrystalPlasticitySlipRateTempl<is_ad> *> _uo_slip_rates;
 
   /// User objects that define the slip resistance
-  std::vector<const CrystalPlasticitySlipResistance *> _uo_slip_resistances;
+  std::vector<const CrystalPlasticitySlipResistanceTempl<is_ad> *> _uo_slip_resistances;
 
   /// User objects that define the state variable
-  std::vector<const CrystalPlasticityStateVariable *> _uo_state_vars;
+  std::vector<const CrystalPlasticityStateVariableTempl<is_ad> *> _uo_state_vars;
 
   /// User objects that define the state variable evolution rate component
-  std::vector<const CrystalPlasticityStateVarRateComponent *> _uo_state_var_evol_rate_comps;
+  std::vector<const CrystalPlasticityStateVarRateComponentTempl<is_ad> *>
+      _uo_state_var_evol_rate_comps;
 
   /// Slip rates material property
-  std::vector<MaterialProperty<std::vector<Real>> *> _mat_prop_slip_rates;
+  std::vector<GenericMaterialProperty<std::vector<Real>, is_ad> *> _mat_prop_slip_rates;
 
   /// Slip resistance material property
-  std::vector<MaterialProperty<std::vector<Real>> *> _mat_prop_slip_resistances;
+  std::vector<GenericMaterialProperty<std::vector<Real>, is_ad> *> _mat_prop_slip_resistances;
 
   /// State variable material property
-  std::vector<MaterialProperty<std::vector<Real>> *> _mat_prop_state_vars;
+  std::vector<GenericMaterialProperty<std::vector<Real>, is_ad> *> _mat_prop_state_vars;
 
   /// Old state variable material property
   std::vector<const MaterialProperty<std::vector<Real>> *> _mat_prop_state_vars_old;
 
   /// State variable evolution rate component material property
-  std::vector<MaterialProperty<std::vector<Real>> *> _mat_prop_state_var_evol_rate_comps;
+  std::vector<GenericMaterialProperty<std::vector<Real>, is_ad> *>
+      _mat_prop_state_var_evol_rate_comps;
 
   /// Number of slip rate user objects
   unsigned int _num_uo_slip_rates;
@@ -189,13 +197,13 @@ protected:
   unsigned int _num_uo_state_var_evol_rate_comps;
 
   /// Local state variable
-  std::vector<std::vector<Real>> _state_vars_old;
+  std::vector<std::vector<GenericReal<is_ad>>> _state_vars_old;
 
   /// Local stored state variable (for sub-stepping)
-  std::vector<std::vector<Real>> _state_vars_old_stored;
+  std::vector<std::vector<GenericReal<is_ad>>> _state_vars_old_stored;
 
   /// Local old state variable
-  std::vector<std::vector<Real>> _state_vars_prev;
+  std::vector<std::vector<GenericReal<is_ad>>> _state_vars_prev;
 
   /// Stress residual equation relative tolerance
   Real _rtol;
@@ -207,10 +215,10 @@ protected:
   Real _zero_tol;
 
   /// Residual tensor
-  RankTwoTensor _resid;
+  GenericRankTwoTensor<is_ad> _resid;
 
   /// Jacobian tensor
-  RankFourTensor _jac;
+  GenericRankFourTensor<is_ad> _jac;
 
   /// Maximum number of iterations for stress update
   unsigned int _maxiter;
@@ -238,26 +246,26 @@ protected:
   /// Line search method
   MooseEnum _lsrch_method;
 
-  MaterialProperty<RankTwoTensor> & _fp;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _fp;
   const MaterialProperty<RankTwoTensor> & _fp_old;
-  MaterialProperty<RankTwoTensor> & _pk2;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _pk2;
   const MaterialProperty<RankTwoTensor> & _pk2_old;
-  MaterialProperty<RankTwoTensor> & _lag_e;
-  MaterialProperty<RankTwoTensor> & _update_rot;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _lag_e;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _update_rot;
   const MaterialProperty<RankTwoTensor> & _update_rot_old;
 
   /// Name of the elasticity tensor material property
   const std::string _elasticity_tensor_name;
   /// Elasticity tensor material property
-  const MaterialProperty<RankFourTensor> & _elasticity_tensor;
-  const MaterialProperty<RankTwoTensor> & _deformation_gradient;
+  const GenericMaterialProperty<RankFourTensor, is_ad> & _elasticity_tensor;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _deformation_gradient;
   const MaterialProperty<RankTwoTensor> & _deformation_gradient_old;
 
   /// Crystal rotation
   const MaterialProperty<RankTwoTensor> & _crysrot;
 
-  RankTwoTensor _dfgrd_tmp;
-  RankTwoTensor _fe, _fp_old_inv, _fp_inv;
+  GenericRankTwoTensor<is_ad> _dfgrd_tmp;
+  GenericRankTwoTensor<is_ad> _fe, _fp_old_inv, _fp_inv;
   DenseVector<Real> _tau;
   std::vector<MaterialProperty<std::vector<RankTwoTensor>> *> _flow_direction;
 
@@ -265,9 +273,19 @@ protected:
   bool _err_tol;
 
   /// Used for substepping; Uniformly divides the increment in deformation gradient
-  RankTwoTensor _delta_dfgrd, _dfgrd_tmp_old;
+  GenericRankTwoTensor<is_ad> _delta_dfgrd, _dfgrd_tmp_old;
   /// Scales the substepping increment to obtain deformation gradient at a substep iteration
   Real _dfgrd_scale_factor;
   /// Current substep size
   Real _substep_dt;
+
+  using Base::_base_name;
+  using Base::_current_elem;
+  using Base::_dt;
+  using Base::_q_point;
+  using Base::_qp;
+  using Base::_stress;
 };
+
+using FiniteStrainUObasedCP = FiniteStrainUObasedCPTempl<false>;
+using ADFiniteStrainUObasedCP = FiniteStrainUObasedCPTempl<true>;

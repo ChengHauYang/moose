@@ -16,17 +16,21 @@
  * This user object is a pure virtual base classs
  * Derived classes computes material resistances and derivatives
  */
-class HEVPStrengthUOBase : public DiscreteElementUserObject
+template <bool is_ad>
+class HEVPStrengthUOBaseTempl : public DiscreteElementUserObject
 {
 public:
   static InputParameters validParams();
 
-  HEVPStrengthUOBase(const InputParameters & parameters);
+  HEVPStrengthUOBaseTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real &) const = 0;
-  virtual bool computeDerivative(unsigned int, const std::string &, Real &) const = 0;
+  virtual bool computeValue(unsigned int, GenericReal<is_ad> &) const = 0;
+  virtual bool computeDerivative(unsigned int, const std::string &, GenericReal<is_ad> &) const = 0;
 
 protected:
   std::string _intvar_prop_name;
-  const MaterialProperty<Real> & _intvar;
+  const GenericMaterialProperty<Real, is_ad> & _intvar;
 };
+
+using HEVPStrengthUOBase = HEVPStrengthUOBaseTempl<false>;
+using ADHEVPStrengthUOBase = HEVPStrengthUOBaseTempl<true>;

@@ -317,12 +317,6 @@ QuasiStaticSolidMechanicsPhysics::QuasiStaticSolidMechanicsPhysics(const InputPa
                    "kernel system produces the exact Jacobian natively; homogenization replaces "
                    "global_strain.");
 
-    // use_automatic_differentiation is a value (defaults false); reject only when requested.
-    if (_use_ad)
-      paramError("use_automatic_differentiation",
-                 "The Lagrangian kernel system is not yet compatible with automatic "
-                 "differentiation.");
-
     // decomposition_method is legal only in compatibility_mode, where it maps to the strain
     // calculator's kinematic_approximation; plain new_system exposes those options directly on the
     // ComputeLagrangianStrain material via `kinematic_approximation`.
@@ -734,14 +728,15 @@ QuasiStaticSolidMechanicsPhysics::actEigenstrainNames()
     }
 
     // Account for reduced eigenstrains and CompositeEigenstrains
-    if (mat_name == "ComputeReducedOrderEigenstrain")
+    if (mat_name == "ComputeReducedOrderEigenstrain" ||
+        mat_name == "ADComputeReducedOrderEigenstrain")
     {
       auto input_eigenstrain_names =
           mat_params.get<std::vector<MaterialPropertyName>>("input_eigenstrain_names");
       remove_reduced_set.insert(input_eigenstrain_names.begin(), input_eigenstrain_names.end());
     }
     // Account for CompositeEigenstrains
-    if (mat_name == "CompositeEigenstrain")
+    if (mat_name == "CompositeEigenstrain" || mat_name == "ADCompositeEigenstrain")
     {
       auto remove_list = mat_params.get<std::vector<MaterialPropertyName>>("tensors");
       for (auto i : remove_list)
@@ -1023,6 +1018,8 @@ QuasiStaticSolidMechanicsPhysics::actLagrangianKernelStrain()
   else
     mooseError("Unsupported coordinate system");
 
+  if (_use_ad)
+    type = "AD" + type;
   auto params = _factory.getValidParams(type);
 
   if (isParamValid("strain_base_name"))
@@ -1089,7 +1086,8 @@ QuasiStaticSolidMechanicsPhysics::actLagrangianKernelStrain()
   // ComputeStressBase descendant publishes.
   if (_compatibility_mode)
   {
-    const std::string wrap_type = "ComputeLagrangianWrappedStress";
+    const std::string wrap_type =
+        _use_ad ? "ADComputeLagrangianWrappedStress" : "ComputeLagrangianWrappedStress";
     auto wrap_params = _factory.getValidParams(wrap_type);
     if (isParamValid("base_name"))
       wrap_params.set<std::string>("base_name") = getParam<std::string>("base_name");
@@ -1106,7 +1104,8 @@ QuasiStaticSolidMechanicsPhysics::actLagrangianKernelStrain()
   // Add the homogenization strain calculator
   if (_lk_homogenization)
   {
-    std::string type = "ComputeHomogenizedLagrangianStrain";
+    std::string type =
+        _use_ad ? "ADComputeHomogenizedLagrangianStrain" : "ComputeHomogenizedLagrangianStrain";
     auto params = _factory.getValidParams(type);
 
     params.set<MaterialPropertyName>("homogenization_gradient_name") = _homogenization_strain_name;

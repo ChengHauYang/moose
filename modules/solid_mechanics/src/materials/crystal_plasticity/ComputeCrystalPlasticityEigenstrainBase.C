@@ -10,10 +10,11 @@
 #include "ComputeCrystalPlasticityEigenstrainBase.h"
 #include "RankTwoTensor.h"
 
+template <bool is_ad>
 InputParameters
-ComputeCrystalPlasticityEigenstrainBase::validParams()
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeEigenstrainBase::validParams();
+  InputParameters params = Base::validParams();
 
   // The return stress increment classes are intended to be iterative materials, so must set compute
   // = false for all inheriting classes
@@ -27,29 +28,35 @@ ComputeCrystalPlasticityEigenstrainBase::validParams()
   return params;
 }
 
-ComputeCrystalPlasticityEigenstrainBase::ComputeCrystalPlasticityEigenstrainBase(
+template <bool is_ad>
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::ComputeCrystalPlasticityEigenstrainBaseTempl(
     const InputParameters & parameters)
-  : ComputeEigenstrainBase(parameters),
-    _deformation_gradient_name(_base_name + getParam<std::string>("deformation_gradient_name")),
-    _deformation_gradient(declareProperty<RankTwoTensor>(_deformation_gradient_name)),
-    _deformation_gradient_old(getMaterialPropertyOld<RankTwoTensor>(_deformation_gradient_name)),
-    _crysrot(getMaterialProperty<RankTwoTensor>(
+  : Base(parameters),
+    _deformation_gradient_name(_base_name +
+                               this->template getParam<std::string>("deformation_gradient_name")),
+    _deformation_gradient(
+        this->template declareGenericProperty<RankTwoTensor, is_ad>(_deformation_gradient_name)),
+    _deformation_gradient_old(
+        this->template getMaterialPropertyOld<RankTwoTensor>(_deformation_gradient_name)),
+    _crysrot(this->template getMaterialProperty<RankTwoTensor>(
         "crysrot")) // defined in the elasticity tensor classes for crystal plasticity
 {
 }
 
+template <bool is_ad>
 void
-ComputeCrystalPlasticityEigenstrainBase::initQpStatefulProperties()
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::initQpStatefulProperties()
 {
-  ComputeEigenstrainBase::initQpStatefulProperties();
+  Base::initQpStatefulProperties();
 
   // Initialize deformation gradient to be identity
   _deformation_gradient[_qp].zero();
   _deformation_gradient[_qp].addIa(1.0);
 }
 
+template <bool is_ad>
 void
-ComputeCrystalPlasticityEigenstrainBase::computeQpEigenstrain()
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::computeQpEigenstrain()
 {
   // updates the deformation gradient from the child class
   computeQpDeformationGradient();
@@ -58,26 +65,33 @@ ComputeCrystalPlasticityEigenstrainBase::computeQpEigenstrain()
                              RankTwoTensor::Identity());
 }
 
+template <bool is_ad>
 void
-ComputeCrystalPlasticityEigenstrainBase::setQp(const unsigned int & qp)
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::setQp(const unsigned int & qp)
 {
   _qp = qp;
 }
 
+template <bool is_ad>
 void
-ComputeCrystalPlasticityEigenstrainBase::setSubstepDt(const Real & substep_dt)
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::setSubstepDt(const Real & substep_dt)
 {
   _substep_dt = substep_dt;
 }
 
-const RankTwoTensor
-ComputeCrystalPlasticityEigenstrainBase::getDeformationGradient() const
+template <bool is_ad>
+const GenericRankTwoTensor<is_ad>
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::getDeformationGradient() const
 {
   return _deformation_gradient[_qp];
 }
 
-const RankTwoTensor
-ComputeCrystalPlasticityEigenstrainBase::getDeformationGradientInverse() const
+template <bool is_ad>
+const GenericRankTwoTensor<is_ad>
+ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>::getDeformationGradientInverse() const
 {
   return _deformation_gradient[_qp].inverse();
 }
+
+template class ComputeCrystalPlasticityEigenstrainBaseTempl<false>;
+template class ComputeCrystalPlasticityEigenstrainBaseTempl<true>;

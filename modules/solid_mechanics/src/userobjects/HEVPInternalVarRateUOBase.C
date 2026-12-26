@@ -9,8 +9,9 @@
 
 #include "HEVPInternalVarRateUOBase.h"
 
+template <bool is_ad>
 InputParameters
-HEVPInternalVarRateUOBase::validParams()
+HEVPInternalVarRateUOBaseTempl<is_ad>::validParams()
 {
   InputParameters params = DiscreteElementUserObject::validParams();
   params.addParam<std::string>(
@@ -20,9 +21,14 @@ HEVPInternalVarRateUOBase::validParams()
   return params;
 }
 
-HEVPInternalVarRateUOBase::HEVPInternalVarRateUOBase(const InputParameters & parameters)
+template <bool is_ad>
+HEVPInternalVarRateUOBaseTempl<is_ad>::HEVPInternalVarRateUOBaseTempl(
+    const InputParameters & parameters)
   : DiscreteElementUserObject(parameters),
-    _flow_rate_prop_name(getParam<std::string>("flow_rate_prop_name")),
-    _flow_rate(getMaterialPropertyByName<Real>(_flow_rate_prop_name))
+    _flow_rate_prop_name(this->template getParam<std::string>("flow_rate_prop_name")),
+    _flow_rate(this->template getGenericMaterialPropertyByName<Real, is_ad>(_flow_rate_prop_name))
 {
 }
+
+template class HEVPInternalVarRateUOBaseTempl<false>;
+template class HEVPInternalVarRateUOBaseTempl<true>;

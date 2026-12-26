@@ -12,11 +12,13 @@
 #include <fstream>
 
 registerMooseObject("SolidMechanicsApp", CrystalPlasticitySlipRateGSS);
+registerMooseObject("SolidMechanicsApp", ADCrystalPlasticitySlipRateGSS);
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticitySlipRateGSS::validParams()
+CrystalPlasticitySlipRateGSSTempl<is_ad>::validParams()
 {
-  InputParameters params = CrystalPlasticitySlipRate::validParams();
+  InputParameters params = Base::validParams();
   params.addParam<std::string>("uo_state_var_name",
                                "Name of state variable property: Same as "
                                "state variable user object specified in input "
@@ -26,14 +28,17 @@ CrystalPlasticitySlipRateGSS::validParams()
   return params;
 }
 
-CrystalPlasticitySlipRateGSS::CrystalPlasticitySlipRateGSS(const InputParameters & parameters)
-  : CrystalPlasticitySlipRate(parameters),
-    _mat_prop_state_var(
-        getMaterialProperty<std::vector<Real>>(parameters.get<std::string>("uo_state_var_name"))),
-    _pk2(getMaterialPropertyByName<RankTwoTensor>("pk2")),
+template <bool is_ad>
+CrystalPlasticitySlipRateGSSTempl<is_ad>::CrystalPlasticitySlipRateGSSTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _mat_prop_state_var(this->template getGenericMaterialProperty<std::vector<Real>, is_ad>(
+        parameters.get<std::string>("uo_state_var_name"))),
+    _pk2(this->template getGenericMaterialPropertyByName<RankTwoTensor, is_ad>("pk2")),
     _a0(_variable_size),
     _xm(_variable_size),
-    _flow_direction(getMaterialProperty<std::vector<RankTwoTensor>>(_name + "_flow_direction"))
+    _flow_direction(
+        this->template getMaterialProperty<std::vector<RankTwoTensor>>(_name + "_flow_direction"))
 {
   if (_slip_sys_flow_prop_file_name.length() != 0)
     readFileFlowRateParams();
@@ -41,8 +46,9 @@ CrystalPlasticitySlipRateGSS::CrystalPlasticitySlipRateGSS(const InputParameters
     getFlowRateParams();
 }
 
+template <bool is_ad>
 void
-CrystalPlasticitySlipRateGSS::readFileFlowRateParams()
+CrystalPlasticitySlipRateGSSTempl<is_ad>::readFileFlowRateParams()
 {
   MooseUtils::checkFileReadable(_slip_sys_flow_prop_file_name);
 
@@ -66,8 +72,9 @@ CrystalPlasticitySlipRateGSS::readFileFlowRateParams()
   file.close();
 }
 
+template <bool is_ad>
 void
-CrystalPlasticitySlipRateGSS::getFlowRateParams()
+CrystalPlasticitySlipRateGSSTempl<is_ad>::getFlowRateParams()
 {
   if (_flowprops.size() <= 0)
     mooseError("CrystalPlasticitySlipRateGSS: Error in reading flow rate  properties: Specify "
@@ -127,9 +134,10 @@ CrystalPlasticitySlipRateGSS::getFlowRateParams()
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticitySlipRateGSS::calcFlowDirection(unsigned int qp,
-                                                std::vector<RankTwoTensor> & flow_direction) const
+CrystalPlasticitySlipRateGSSTempl<is_ad>::calcFlowDirection(
+    unsigned int qp, std::vector<RankTwoTensor> & flow_direction) const
 {
   DenseVector<Real> mo(LIBMESH_DIM * _variable_size), no(LIBMESH_DIM * _variable_size);
 
@@ -160,22 +168,26 @@ CrystalPlasticitySlipRateGSS::calcFlowDirection(unsigned int qp,
         flow_direction[i](j, k) = mo(i * LIBMESH_DIM + j) * no(i * LIBMESH_DIM + k);
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticitySlipRateGSS::calcSlipRate(unsigned int qp, Real dt, std::vector<Real> & val) const
+CrystalPlasticitySlipRateGSSTempl<is_ad>::calcSlipRate(unsigned int qp,
+                                                       Real dt,
+                                                       std::vector<GenericReal<is_ad>> & val) const
 {
-  DenseVector<Real> tau(_variable_size);
+  using std::abs, std::pow;
+  DenseVector<GenericReal<is_ad>> tau(_variable_size);
 
   for (unsigned int i = 0; i < _variable_size; ++i)
     tau(i) = _pk2[qp].doubleContraction(_flow_direction[qp][i]);
 
   for (unsigned int i = 0; i < _variable_size; ++i)
   {
-    val[i] = _a0(i) * std::pow(std::abs(tau(i) / _mat_prop_state_var[qp][i]), 1.0 / _xm(i)) *
-             std::copysign(1.0, tau(i));
-    if (std::abs(val[i] * dt) > _slip_incr_tol)
+    val[i] = _a0(i) * pow(abs(tau(i) / _mat_prop_state_var[qp][i]), 1.0 / _xm(i)) *
+             std::copysign(1.0, MetaPhysicL::raw_value(tau(i)));
+    if (abs(val[i] * dt) > _slip_incr_tol)
     {
 #ifdef DEBUG
-      mooseWarning("Maximum allowable slip increment exceeded ", std::abs(val[i]) * dt);
+      mooseWarning("Maximum allowable slip increment exceeded ", abs(val[i]) * dt);
 #endif
       return false;
     }
@@ -184,20 +196,23 @@ CrystalPlasticitySlipRateGSS::calcSlipRate(unsigned int qp, Real dt, std::vector
   return true;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticitySlipRateGSS::calcSlipRateDerivative(unsigned int qp,
-                                                     Real /*dt*/,
-                                                     std::vector<Real> & val) const
+CrystalPlasticitySlipRateGSSTempl<is_ad>::calcSlipRateDerivative(
+    unsigned int qp, Real /*dt*/, std::vector<GenericReal<is_ad>> & val) const
 {
-  DenseVector<Real> tau(_variable_size);
+  using std::abs, std::pow;
+  DenseVector<GenericReal<is_ad>> tau(_variable_size);
 
   for (unsigned int i = 0; i < _variable_size; ++i)
     tau(i) = _pk2[qp].doubleContraction(_flow_direction[qp][i]);
 
   for (unsigned int i = 0; i < _variable_size; ++i)
-    val[i] = _a0(i) / _xm(i) *
-             std::pow(std::abs(tau(i) / _mat_prop_state_var[qp][i]), 1.0 / _xm(i) - 1.0) /
+    val[i] = _a0(i) / _xm(i) * pow(abs(tau(i) / _mat_prop_state_var[qp][i]), 1.0 / _xm(i) - 1.0) /
              _mat_prop_state_var[qp][i];
 
   return true;
 }
+
+template class CrystalPlasticitySlipRateGSSTempl<false>;
+template class CrystalPlasticitySlipRateGSSTempl<true>;

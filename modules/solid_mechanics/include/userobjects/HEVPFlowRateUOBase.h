@@ -17,26 +17,31 @@
  * This user object is a pure virtual base classs
  * Derived classes computes flow rate, direction and derivatives
  */
-class HEVPFlowRateUOBase : public DiscreteElementUserObject
+template <bool is_ad>
+class HEVPFlowRateUOBaseTempl : public DiscreteElementUserObject
 {
 public:
   static InputParameters validParams();
 
-  HEVPFlowRateUOBase(const InputParameters & parameters);
+  HEVPFlowRateUOBaseTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real &) const = 0;
-  virtual bool computeDirection(unsigned int, RankTwoTensor &) const = 0;
-  virtual bool computeDerivative(unsigned int, const std::string &, Real &) const = 0;
-  virtual bool
-  computeTensorDerivative(unsigned int, const std::string &, RankTwoTensor &) const = 0;
+  virtual bool computeValue(unsigned int, GenericReal<is_ad> &) const = 0;
+  virtual bool computeDirection(unsigned int, GenericRankTwoTensor<is_ad> &) const = 0;
+  virtual bool computeDerivative(unsigned int, const std::string &, GenericReal<is_ad> &) const = 0;
+  virtual bool computeTensorDerivative(unsigned int,
+                                       const std::string &,
+                                       GenericRankTwoTensor<is_ad> &) const = 0;
 
 protected:
   std::string _strength_prop_name;
 
   /// Base name of the material system
   const std::string _base_name;
-  const MaterialProperty<Real> & _strength;
+  const GenericMaterialProperty<Real, is_ad> & _strength;
   std::string _pk2_prop_name;
-  const MaterialProperty<RankTwoTensor> & _pk2;
-  const MaterialProperty<RankTwoTensor> & _ce;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _pk2;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _ce;
 };
+
+using HEVPFlowRateUOBase = HEVPFlowRateUOBaseTempl<false>;
+using ADHEVPFlowRateUOBase = HEVPFlowRateUOBaseTempl<true>;

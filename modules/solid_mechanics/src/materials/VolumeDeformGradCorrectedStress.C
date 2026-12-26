@@ -10,9 +10,11 @@
 #include "VolumeDeformGradCorrectedStress.h"
 
 registerMooseObject("SolidMechanicsApp", VolumeDeformGradCorrectedStress);
+registerMooseObject("SolidMechanicsApp", ADVolumeDeformGradCorrectedStress);
 
+template <bool is_ad>
 InputParameters
-VolumeDeformGradCorrectedStress::validParams()
+VolumeDeformGradCorrectedStressTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription(
@@ -28,35 +30,43 @@ VolumeDeformGradCorrectedStress::validParams()
   return params;
 }
 
-VolumeDeformGradCorrectedStress::VolumeDeformGradCorrectedStress(const InputParameters & parameters)
+template <bool is_ad>
+VolumeDeformGradCorrectedStressTempl<is_ad>::VolumeDeformGradCorrectedStressTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _pre_stress(getMaterialProperty<RankTwoTensor>("pre_stress_name")),
-    _deformation_gradient(getMaterialProperty<RankTwoTensor>("deform_grad_name")),
-    _pre_Jacobian_mult(isParamValid("pre_jacobian_name")
-                           ? &getMaterialProperty<RankFourTensor>("pre_jacobian_name")
-                           : nullptr),
-    _stress(declareProperty<RankTwoTensor>(getParam<MaterialPropertyName>("stress_name"))),
-    _Jacobian_mult(
-        isParamValid("jacobian_name")
-            ? &declareProperty<RankFourTensor>(getParam<MaterialPropertyName>("jacobian_name"))
-            : nullptr)
+    _pre_stress(this->template getGenericMaterialProperty<RankTwoTensor, is_ad>("pre_stress_name")),
+    _deformation_gradient(
+        this->template getGenericMaterialProperty<RankTwoTensor, is_ad>("deform_grad_name")),
+    _pre_Jacobian_mult(
+        this->isParamValid("pre_jacobian_name")
+            ? &this->template getGenericMaterialProperty<RankFourTensor, is_ad>("pre_jacobian_name")
+            : nullptr),
+    _stress(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("stress_name"))),
+    _Jacobian_mult(this->isParamValid("jacobian_name")
+                       ? &this->template declareGenericProperty<RankFourTensor, is_ad>(
+                             this->template getParam<MaterialPropertyName>("jacobian_name"))
+                       : nullptr)
 {
 }
 
+template <bool is_ad>
 void
-VolumeDeformGradCorrectedStress::initQpStatefulProperties()
+VolumeDeformGradCorrectedStressTempl<is_ad>::initQpStatefulProperties()
 {
   _stress[_qp] = _pre_stress[_qp];
 }
 
+template <bool is_ad>
 void
-VolumeDeformGradCorrectedStress::computeQpProperties()
+VolumeDeformGradCorrectedStressTempl<is_ad>::computeQpProperties()
 {
   computeQpStress();
 }
 
+template <bool is_ad>
 void
-VolumeDeformGradCorrectedStress::computeQpStress()
+VolumeDeformGradCorrectedStressTempl<is_ad>::computeQpStress()
 {
   _stress[_qp] = _deformation_gradient[_qp] * _pre_stress[_qp] *
                  _deformation_gradient[_qp].transpose() / _deformation_gradient[_qp].det();
@@ -64,3 +74,6 @@ VolumeDeformGradCorrectedStress::computeQpStress()
   if (_Jacobian_mult && _pre_Jacobian_mult)
     (*_Jacobian_mult)[_qp] = (*_pre_Jacobian_mult)[_qp];
 }
+
+template class VolumeDeformGradCorrectedStressTempl<false>;
+template class VolumeDeformGradCorrectedStressTempl<true>;

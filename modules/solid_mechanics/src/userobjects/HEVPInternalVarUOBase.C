@@ -9,8 +9,9 @@
 
 #include "HEVPInternalVarUOBase.h"
 
+template <bool is_ad>
 InputParameters
-HEVPInternalVarUOBase::validParams()
+HEVPInternalVarUOBaseTempl<is_ad>::validParams()
 {
   InputParameters params = DiscreteElementUserObject::validParams();
   params.addParam<std::string>(
@@ -20,10 +21,15 @@ HEVPInternalVarUOBase::validParams()
   return params;
 }
 
-HEVPInternalVarUOBase::HEVPInternalVarUOBase(const InputParameters & parameters)
+template <bool is_ad>
+HEVPInternalVarUOBaseTempl<is_ad>::HEVPInternalVarUOBaseTempl(const InputParameters & parameters)
   : DiscreteElementUserObject(parameters),
-    _intvar_rate_prop_name(getParam<std::string>("intvar_rate_prop_name")),
-    _intvar_rate(getMaterialPropertyByName<Real>(_intvar_rate_prop_name)),
+    _intvar_rate_prop_name(this->template getParam<std::string>("intvar_rate_prop_name")),
+    _intvar_rate(
+        this->template getGenericMaterialPropertyByName<Real, is_ad>(_intvar_rate_prop_name)),
     _this_old(getMaterialPropertyOldByName<Real>(_name))
 {
 }
+
+template class HEVPInternalVarUOBaseTempl<false>;
+template class HEVPInternalVarUOBaseTempl<true>;

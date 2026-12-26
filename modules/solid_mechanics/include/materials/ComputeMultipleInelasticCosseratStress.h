@@ -10,6 +10,7 @@
 #pragma once
 
 #include "ComputeMultipleInelasticStress.h"
+#include "ADComputeMultipleInelasticStress.h"
 
 /**
  * ComputeMultipleInelasticStress computes the stress, the consistent tangent
@@ -70,4 +71,39 @@ protected:
 
   /// Inverse of the elasticity tensor
   const MaterialProperty<RankFourTensor> & _compliance;
+};
+
+/** Cosserat extension of the AD multiple-model stress update. */
+class ADComputeMultipleInelasticCosseratStress : public ADComputeMultipleInelasticStress
+{
+public:
+  static InputParameters validParams();
+
+  ADComputeMultipleInelasticCosseratStress(const InputParameters & parameters);
+
+protected:
+  virtual void initQpStatefulProperties() override;
+  virtual void computeQpStress() override;
+  /**
+   * The current Cosserat models do not know they might be using the
+   * "host" version of the elasticity tensor during the
+   * return-map process.  Therefore, they compute the incorrect
+   * elastic/inelastic strain decomposition.  Overriding this
+   * method allows the correction to be made.
+   */
+  virtual void computeAdmissibleState(unsigned model_number,
+                                      ADRankTwoTensor & elastic_strain_increment,
+                                      ADRankTwoTensor & inelastic_strain_increment) override;
+
+  /// The Cosserat curvature strain
+  const ADMaterialProperty<RankTwoTensor> & _curvature;
+
+  /// The Cosserat elastic flexural rigidity tensor
+  const ADMaterialProperty<RankFourTensor> & _elastic_flexural_rigidity_tensor;
+
+  /// the Cosserat couple-stress
+  ADMaterialProperty<RankTwoTensor> & _couple_stress;
+
+  /// Inverse of the elasticity tensor
+  const ADMaterialProperty<RankFourTensor> * const _compliance;
 };

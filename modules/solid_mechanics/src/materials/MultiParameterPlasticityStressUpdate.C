@@ -204,7 +204,8 @@ MultiParameterPlasticityStressUpdate::updateState(RankTwoTensor & strain_increme
   {
     _plastic_strain[_qp] = _plastic_strain_old[_qp];
     inelastic_strain_increment.zero();
-    if (_fe_problem.currentlyComputingJacobian())
+    if ((_fe_problem.currentlyComputingJacobian() ||
+         _fe_problem.currentlyComputingResidualAndJacobian()))
       tangent_operator = elasticity_tensor;
     finalizeUpdateState(stress_new, _trial_sp, _intnl[_qp], rotation_increment);
     return;
@@ -390,7 +391,8 @@ MultiParameterPlasticityStressUpdate::updateState(RankTwoTensor & strain_increme
   strain_increment = strain_increment - inelastic_strain_increment;
   _plastic_strain[_qp] = _plastic_strain_old[_qp] + inelastic_strain_increment;
 
-  if (_fe_problem.currentlyComputingJacobian())
+  if ((_fe_problem.currentlyComputingJacobian() ||
+       _fe_problem.currentlyComputingResidualAndJacobian()))
     // for efficiency, do not compute the tangent operator if not currently computing Jacobian
     consistentTangentOperatorV(_stress_trial,
                                _trial_sp,
@@ -919,7 +921,8 @@ MultiParameterPlasticityStressUpdate::dVardTrial(bool elastic_only,
                                                  bool compute_full_tangent_operator,
                                                  std::vector<std::vector<Real>> & dvar_dtrial) const
 {
-  if (!_fe_problem.currentlyComputingJacobian())
+  if (!(_fe_problem.currentlyComputingJacobian() ||
+        _fe_problem.currentlyComputingResidualAndJacobian()))
     return;
 
   if (!compute_full_tangent_operator)

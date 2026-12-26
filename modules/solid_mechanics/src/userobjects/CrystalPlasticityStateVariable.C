@@ -12,9 +12,11 @@
 #include <fstream>
 
 registerMooseObject("SolidMechanicsApp", CrystalPlasticityStateVariable);
+registerMooseObject("SolidMechanicsApp", ADCrystalPlasticityStateVariable);
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityStateVariable::validParams()
+CrystalPlasticityStateVariableTempl<is_ad>::validParams()
 {
   InputParameters params = CrystalPlasticityUOBase::validParams();
   params.addParam<FileName>(
@@ -47,17 +49,19 @@ CrystalPlasticityStateVariable::validParams()
   return params;
 }
 
-CrystalPlasticityStateVariable::CrystalPlasticityStateVariable(const InputParameters & parameters)
+template <bool is_ad>
+CrystalPlasticityStateVariableTempl<is_ad>::CrystalPlasticityStateVariableTempl(
+    const InputParameters & parameters)
   : CrystalPlasticityUOBase(parameters),
     _num_mat_state_var_evol_rate_comps(
         parameters.get<std::vector<std::string>>("uo_state_var_evol_rate_comp_name").size()),
-    _mat_prop_state_var(getMaterialProperty<std::vector<Real>>(_name)),
-    _state_variable_file_name(getParam<FileName>("state_variable_file_name")),
-    _intvar_read_type(getParam<MooseEnum>("intvar_read_type")),
-    _groups(getParam<std::vector<unsigned int>>("groups")),
-    _group_values(getParam<std::vector<Real>>("group_values")),
-    _zero(getParam<Real>("zero")),
-    _scale_factor(getParam<std::vector<Real>>("scale_factor"))
+    _mat_prop_state_var(this->template getGenericMaterialProperty<std::vector<Real>, is_ad>(_name)),
+    _state_variable_file_name(this->template getParam<FileName>("state_variable_file_name")),
+    _intvar_read_type(this->template getParam<MooseEnum>("intvar_read_type")),
+    _groups(this->template getParam<std::vector<unsigned int>>("groups")),
+    _group_values(this->template getParam<std::vector<Real>>("group_values")),
+    _zero(this->template getParam<Real>("zero")),
+    _scale_factor(this->template getParam<std::vector<Real>>("scale_factor"))
 {
   if (_scale_factor.size() != _num_mat_state_var_evol_rate_comps)
     mooseError("CrystalPlasticityStateVariable: Scale factor should be have the same size of "
@@ -66,13 +70,15 @@ CrystalPlasticityStateVariable::CrystalPlasticityStateVariable(const InputParame
   _mat_prop_state_var_evol_rate_comps.resize(_num_mat_state_var_evol_rate_comps);
 
   for (unsigned int i = 0; i < _num_mat_state_var_evol_rate_comps; ++i)
-    _mat_prop_state_var_evol_rate_comps[i] = &getMaterialProperty<std::vector<Real>>(
-        parameters.get<std::vector<std::string>>("uo_state_var_evol_rate_comp_name")[i]);
+    _mat_prop_state_var_evol_rate_comps[i] =
+        &this->template getGenericMaterialProperty<std::vector<Real>, is_ad>(
+            parameters.get<std::vector<std::string>>("uo_state_var_evol_rate_comp_name")[i]);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStateVariable::initSlipSysProps(std::vector<Real> & val,
-                                                 const Point & q_point) const
+CrystalPlasticityStateVariableTempl<is_ad>::initSlipSysProps(std::vector<Real> & val,
+                                                             const Point & q_point) const
 {
   switch (_intvar_read_type)
   {
@@ -95,8 +101,9 @@ CrystalPlasticityStateVariable::initSlipSysProps(std::vector<Real> & val,
       mooseError("CrystalPlasticityStateVariable: Value of state variables ", i, " non positive");
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStateVariable::readInitialValueFromFile(std::vector<Real> & val) const
+CrystalPlasticityStateVariableTempl<is_ad>::readInitialValueFromFile(std::vector<Real> & val) const
 {
   MooseUtils::checkFileReadable(_state_variable_file_name);
 
@@ -110,8 +117,10 @@ CrystalPlasticityStateVariable::readInitialValueFromFile(std::vector<Real> & val
   file.close();
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStateVariable::readInitialValueFromInline(std::vector<Real> & val) const
+CrystalPlasticityStateVariableTempl<is_ad>::readInitialValueFromInline(
+    std::vector<Real> & val) const
 {
   if (_groups.size() <= 0)
     mooseError("CrystalPlasticityStateVariable: Error in reading initial state variable values: "
@@ -139,20 +148,23 @@ CrystalPlasticityStateVariable::readInitialValueFromInline(std::vector<Real> & v
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStateVariable::provideInitialValueByUser(std::vector<Real> & /*val*/,
-                                                          const Point & /*q_point*/) const
+CrystalPlasticityStateVariableTempl<is_ad>::provideInitialValueByUser(
+    std::vector<Real> & /*val*/, const Point & /*q_point*/) const
 {
   mooseError("Error CrystalPlasticityStateVariable: User has to overwrite "
              "'provideInitialValueByUser' function"
              "in order to provide specific initial values based on quadrature point location.");
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityStateVariable::updateStateVariable(unsigned int qp,
-                                                    Real dt,
-                                                    std::vector<Real> & val,
-                                                    std::vector<Real> & val_old) const
+CrystalPlasticityStateVariableTempl<is_ad>::updateStateVariable(
+    unsigned int qp,
+    Real dt,
+    std::vector<GenericReal<is_ad>> & val,
+    std::vector<GenericReal<is_ad>> & val_old) const
 {
   for (unsigned int i = 0; i < _variable_size; ++i)
   {
@@ -173,3 +185,6 @@ CrystalPlasticityStateVariable::updateStateVariable(unsigned int qp,
   }
   return true;
 }
+
+template class CrystalPlasticityStateVariableTempl<false>;
+template class CrystalPlasticityStateVariableTempl<true>;

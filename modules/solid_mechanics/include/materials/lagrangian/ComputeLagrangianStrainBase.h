@@ -270,23 +270,26 @@ private:
                                  RankFourTensor & d_dL_d_f_inv,
                                  RankFourTensor & d_dw_d_f_inv,
                                  bool need_jacobian) const;
+
+public:
   /// Rashid's approximate symmetric+skew formulas.
   /// The RankFour derivative out-parameters are filled only when `need_jacobian` is true.
-  void computeRashidApproximateIncrement(const RankTwoTensor & f_inv,
-                                         RankTwoTensor & dd,
-                                         RankTwoTensor & dw,
-                                         RankFourTensor & d_dL_d_f_inv,
-                                         RankFourTensor & d_dw_d_f_inv,
-                                         bool need_jacobian) const;
+  static void computeRashidApproximateIncrement(const RankTwoTensor & f_inv,
+                                                RankTwoTensor & dd,
+                                                RankTwoTensor & dw,
+                                                RankFourTensor & d_dL_d_f_inv,
+                                                RankFourTensor & d_dw_d_f_inv,
+                                                bool need_jacobian);
   /// "Exact" via polar decomposition of f^{-1} + matrix logs.
   /// The RankFour derivative out-parameters are filled only when `need_jacobian` is true.
-  void computeRashidEigenIncrement(const RankTwoTensor & f_inv,
-                                   RankTwoTensor & dd,
-                                   RankTwoTensor & dw,
-                                   RankFourTensor & d_dL_d_f_inv,
-                                   RankFourTensor & d_dw_d_f_inv,
-                                   bool need_jacobian) const;
+  static void computeRashidEigenIncrement(const RankTwoTensor & f_inv,
+                                          RankTwoTensor & dd,
+                                          RankTwoTensor & dw,
+                                          RankFourTensor & d_dL_d_f_inv,
+                                          RankFourTensor & d_dw_d_f_inv,
+                                          bool need_jacobian);
 
+private:
   /// Rotation increment matched to the active `_kinematic_approximation`, suitable for
   /// publishing as `_rotation_increment` so downstream `ComputeStressBase`-style materials
   /// see the OLD-compatible rotation. For `RashidApproximate` this ports OLD

@@ -11,9 +11,11 @@
 #include "RankTwoTensor.h"
 
 registerMooseObject("SolidMechanicsApp", ThermalFractureIntegral);
+registerMooseObject("SolidMechanicsApp", ADThermalFractureIntegral);
 
+template <bool is_ad>
 InputParameters
-ThermalFractureIntegral::validParams()
+ThermalFractureIntegralTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription(
@@ -24,28 +26,38 @@ ThermalFractureIntegral::validParams()
   return params;
 }
 
-ThermalFractureIntegral::ThermalFractureIntegral(const InputParameters & parameters)
+template <bool is_ad>
+ThermalFractureIntegralTempl<is_ad>::ThermalFractureIntegralTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
-    _eigenstrain_names(getParam<std::vector<MaterialPropertyName>>("eigenstrain_names")),
+    _base_name(this->isParamValid("base_name")
+                   ? this->template getParam<std::string>("base_name") + "_"
+                   : ""),
+    _eigenstrain_names(
+        this->template getParam<std::vector<MaterialPropertyName>>("eigenstrain_names")),
     _deigenstrain_dT(_eigenstrain_names.size()),
-    _total_deigenstrain_dT(declareProperty<RankTwoTensor>("total_deigenstrain_dT"))
+    _total_deigenstrain_dT(
+        this->template declareGenericProperty<RankTwoTensor, is_ad>("total_deigenstrain_dT"))
 {
   // Get the materials containing the derivatives of the eigenstrains wrt temperature
-  VariableName temp_name = coupledName("temperature", 0);
+  VariableName temp_name = this->coupledName("temperature", 0);
   if (_eigenstrain_names.size() == 0)
     mooseWarning("No 'eigenstrain_names' specified for ThermalFractureIntegral when 'temperature' "
                  "is specified");
 
   for (unsigned int i = 0; i < _deigenstrain_dT.size(); ++i)
-    _deigenstrain_dT[i] = &getMaterialPropertyDerivative<RankTwoTensor>(
+    _deigenstrain_dT[i] = &this->template getMaterialPropertyDerivative<RankTwoTensor, is_ad>(
         _base_name + _eigenstrain_names[i], temp_name);
 }
 
+template <bool is_ad>
 void
-ThermalFractureIntegral::computeQpProperties()
+ThermalFractureIntegralTempl<is_ad>::computeQpProperties()
 {
-  _total_deigenstrain_dT[_qp] = ((*_deigenstrain_dT[0])[_qp]);
-  for (unsigned int i = 1; i < _deigenstrain_dT.size(); ++i)
+  _total_deigenstrain_dT[_qp].zero();
+  for (unsigned int i = 0; i < _deigenstrain_dT.size(); ++i)
     _total_deigenstrain_dT[_qp] += (*_deigenstrain_dT[i])[_qp];
 }
+
+template class ThermalFractureIntegralTempl<false>;
+template class ThermalFractureIntegralTempl<true>;

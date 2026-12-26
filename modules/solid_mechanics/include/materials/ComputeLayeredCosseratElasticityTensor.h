@@ -18,15 +18,18 @@
  * Cosserat materials.  The layering direction is
  * assumed to be in the "z" direction.
  */
-class ComputeLayeredCosseratElasticityTensor : public ComputeElasticityTensorBase
+template <bool is_ad>
+class ComputeLayeredCosseratElasticityTensorTempl : public ComputeElasticityTensorBaseTempl<is_ad>
 {
+  using Base = ComputeElasticityTensorBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  ComputeLayeredCosseratElasticityTensor(const InputParameters & parameters);
+  ComputeLayeredCosseratElasticityTensorTempl(const InputParameters & parameters);
 
 protected:
-  virtual void computeQpElasticityTensor();
+  virtual void computeQpElasticityTensor() override;
 
   /// Conventional elasticity tensor
   RankFourTensor _Eijkl;
@@ -42,8 +45,19 @@ protected:
   RankFourTensor _Cijkl;
 
   /// Flexural rigidity tensor at the qps
-  MaterialProperty<RankFourTensor> & _elastic_flexural_rigidity_tensor;
+  GenericMaterialProperty<RankFourTensor, is_ad> & _elastic_flexural_rigidity_tensor;
 
   /// Compliance tensor (_Eijkl^-1) at the qps
-  MaterialProperty<RankFourTensor> & _compliance;
+  GenericMaterialProperty<RankFourTensor, is_ad> & _compliance;
+
+  using Base::_base_name;
+  using Base::_elasticity_tensor;
+  using Base::_elasticity_tensor_name;
+  using Base::_prefactor_function;
+  using Base::_q_point;
+  using Base::_qp;
+  using Base::_t;
 };
+
+using ComputeLayeredCosseratElasticityTensor = ComputeLayeredCosseratElasticityTensorTempl<false>;
+using ADComputeLayeredCosseratElasticityTensor = ComputeLayeredCosseratElasticityTensorTempl<true>;

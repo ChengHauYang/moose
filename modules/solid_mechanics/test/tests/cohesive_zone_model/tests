@@ -496,4 +496,104 @@
       abs_zero = 1e-6
     []
   []
+  [AD_CZM_outputs]
+    design = 'source/materials/cohesive_zone_model/CZMRealVectorScalar.md source/materials/cohesive_zone_model/CZMRealVectorCartesianComponent.md syntax/Physics/SolidMechanics/CohesiveZone/index.md'
+    issues = '#23855'
+    requirement = "The system shall extract normal and tangent tractions and displacement jumps "
+                  "as well as Cartesian components from the cohesive zone model using the "
+                  "CohesiveZone action, with automatic differentiation"
+    [AD_outputs]
+      type = Exodiff
+      input = 'ad_czm_outputs.i'
+      exodiff = 'ad_czm_outputs.e'
+      cli_args = 'Outputs/file_base=ad_czm_outputs'
+      recover = false
+      detail = "using the AD extraction materials"
+      abs_zero = 1e-6
+      capabilities = 'method!=dbg'
+    []
+    [non_AD_outputs]
+      type = Exodiff
+      input = 'ad_czm_outputs.i'
+      exodiff = 'ad_czm_outputs.e'
+      cli_args = 'Outputs/file_base=ad_czm_outputs Physics/SolidMechanics/CohesiveZone/interface/use_automatic_differentiation=false Materials/czm_mat/type=PureElasticTractionSeparation'
+      recover = false
+      detail = "and the non-AD extraction materials shall produce the same values"
+      abs_zero = 1e-6
+    []
+  []
+  [ad_traction_bk]
+    type = PetscJacobianTester
+    input = ad_mixed_traction.i
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADBiLinearMixedModeTraction.md'
+    requirement = 'The system shall differentiate softening mixed-mode traction with the Benzeggagh-Kenane criterion.'
+    ratio_tol = 1e-6
+    difference_tol = 2.0
+  []
+  [ad_traction_power]
+    type = PetscJacobianTester
+    input = ad_mixed_traction.i
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADBiLinearMixedModeTraction.md'
+    requirement = 'The system shall differentiate softening mixed-mode traction with the power-law criterion.'
+    cli_args = "Materials/czm/mixed_mode_criterion=POWER_LAW"
+    ratio_tol = 1e-6
+    difference_tol = 2.0
+  []
+  [ad_traction_opening]
+    type = PetscJacobianTester
+    input = ad_mixed_traction.i
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADBiLinearMixedModeTraction.md'
+    requirement = 'The system shall differentiate damage under normal opening at zero tangential jump.'
+    # Equal strengths keep the mode-I limit well conditioned under a finite shear perturbation.
+    cli_args = "ICs/disp_x_ic/value=0 BCs/top_x/value=0 Materials/czm/shear_strength=1e4"
+    ratio_tol = 1e-6
+    difference_tol = 2.0
+  []
+  [ad_traction_elastic]
+    type = PetscJacobianTester
+    input = ad_mixed_traction.i
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADBiLinearMixedModeTraction.md'
+    requirement = 'The system shall recover the interface stiffness before damage initiation.'
+    cli_args = "ICs/disp_x_ic/value=0.0001 ICs/disp_y_ic/value=0.001 BCs/top_x/value=0.0001 BCs/top_y/value=0.001"
+    ratio_tol = 1e-6
+    difference_tol = 2.0
+  []
+  [ad_traction_3dc]
+    type = PetscJacobianTester
+    input = ad_mixed_traction.i
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADSalehaniIrani3DCTraction.md'
+    requirement = 'The system shall differentiate the coupled normal and shear components of the exponential traction law.'
+    cli_args = "Materials/inactive=czm"
+    ratio_tol = 1e-6
+    difference_tol = 2.0
+  []
+  [ad_bilinear_normal_history]
+    type = Exodiff
+    input = bilinear_mixed.i
+    cli_args = "Physics/SolidMechanics/CohesiveZone/czm_ik/use_automatic_differentiation=true Materials/czm/type=ADBiLinearMixedModeTraction Outputs/file_base=bilinear_mixed_normal_out"
+    exodiff = bilinear_mixed_normal_out.e
+    prereq = bilinear_mixed_mode/normal
+    abs_zero = 1e-6
+    rel_err = 1e-5
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADBiLinearMixedModeTraction.md'
+    requirement = 'The AD bilinear cohesive law shall reproduce the normal loading and unloading response with irreversible damage and viscous regularization.'
+  []
+  [ad_bilinear_shear_history]
+    type = Exodiff
+    input = bilinear_mixed.i
+    cli_args = "Physics/SolidMechanics/CohesiveZone/czm_ik/use_automatic_differentiation=true Materials/czm/type=ADBiLinearMixedModeTraction Outputs/file_base=bilinear_mixed_shear_out BCs/fix_top/variable=disp_y BCs/top/variable=disp_x"
+    exodiff = bilinear_mixed_shear_out.e
+    prereq = bilinear_mixed_mode/shear
+    abs_zero = 1e-6
+    rel_err = 1e-5
+    issues = '#34582'
+    design = 'source/materials/cohesive_zone_model/ADBiLinearMixedModeTraction.md'
+    requirement = 'The AD bilinear cohesive law shall reproduce the shear loading and unloading response with irreversible damage and viscous regularization.'
+  []
 []

@@ -17,16 +17,19 @@
  * Computes undamaged elastic strain energy and associated tensors used in phase field fracture
  * kernel
  */
-class HyperElasticPhaseFieldIsoDamage : public FiniteStrainHyperElasticViscoPlastic
+template <bool is_ad>
+class HyperElasticPhaseFieldIsoDamageTempl : public FiniteStrainHyperElasticViscoPlasticTempl<is_ad>
 {
+  using Base = FiniteStrainHyperElasticViscoPlasticTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  HyperElasticPhaseFieldIsoDamage(const InputParameters & parameters);
+  HyperElasticPhaseFieldIsoDamageTempl(const InputParameters & parameters);
 
 protected:
   /// This function computes PK2 stress
-  virtual void computePK2StressAndDerivative();
+  void computePK2StressAndDerivative() override;
   /**
    * This function computes PK2 stress modified to account for damage
    * Computes numerical stiffness if flag is true
@@ -36,7 +39,7 @@ protected:
   /// This function computes numerical stiffness
   virtual void computeNumStiffness();
   /// This function computes tensors used to construct diagonal and off-diagonal Jacobian
-  virtual void computeQpJacobian();
+  void computeQpJacobian() override;
 
   /// Flag to compute numerical stiffness
   bool _num_stiffness;
@@ -45,9 +48,9 @@ protected:
   /// Use current value of history variable
   bool _use_current_hist;
   /// Material property defining crack width, declared elsewhere
-  const MaterialProperty<Real> & _l;
+  const GenericMaterialProperty<Real, is_ad> & _l;
   /// Material property defining gc parameter, declared elsewhere
-  const MaterialProperty<Real> & _gc;
+  const GenericMaterialProperty<Real, is_ad> & _gc;
   /// Used in numerical stiffness calculation to check near zero values
   Real _zero_tol;
   /// Perturbation value for near zero or zero strain components
@@ -55,25 +58,41 @@ protected:
   /// Perturbation value for strain components
   Real _pert_val;
   /// Compupled damage variable
-  const VariableValue & _c;
+  const GenericVariableValue<is_ad> & _c;
   /// Flag to save couple material properties
   bool _save_state;
 
-  MaterialProperty<RankTwoTensor> & _dstress_dc;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _dstress_dc;
 
-  RankTwoTensor _pk2_tmp, _dG0_dee, _dpk2_dc;
-  RankFourTensor _dpk2_dee;
+  GenericRankTwoTensor<is_ad> _pk2_tmp, _dG0_dee, _dpk2_dc;
+  GenericRankFourTensor<is_ad> _dpk2_dee;
   std::vector<RankTwoTensor> _etens;
 
   /// Elastic energy and derivatives, declared in this material
-  MaterialProperty<Real> & _F;
-  MaterialProperty<Real> & _dFdc;
-  MaterialProperty<Real> & _d2Fdc2;
-  MaterialProperty<RankTwoTensor> & _d2Fdcdstrain;
+  GenericMaterialProperty<Real, is_ad> & _F;
+  GenericMaterialProperty<Real, is_ad> & _dFdc;
+  GenericMaterialProperty<Real, is_ad> & _d2Fdc2;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _d2Fdcdstrain;
 
   /// History variable that prevents crack healing, declared in this material
-  MaterialProperty<Real> & _hist;
+  GenericMaterialProperty<Real, is_ad> & _hist;
 
   /// Old value of history variable
   const MaterialProperty<Real> & _hist_old;
+
+  using Base::_base_name;
+  using Base::_dce_dfe;
+  using Base::_dee_dce;
+  using Base::_df_dstretch_inc;
+  using Base::_dfe_df;
+  using Base::_dpk2_dce;
+  using Base::_dpk2_dfe;
+  using Base::_ee;
+  using Base::_elasticity_tensor;
+  using Base::_fe;
+  using Base::_pk2;
+  using Base::_qp;
 };
+
+using HyperElasticPhaseFieldIsoDamage = HyperElasticPhaseFieldIsoDamageTempl<false>;
+using ADHyperElasticPhaseFieldIsoDamage = HyperElasticPhaseFieldIsoDamageTempl<true>;

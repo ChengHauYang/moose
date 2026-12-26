@@ -16,12 +16,16 @@
  * The virtual functions written below must be
  * over-ridden in derived classes to provide actual values.
  */
-class CrystalPlasticitySlipResistance : public CrystalPlasticityUOBase
+template <bool is_ad>
+class CrystalPlasticitySlipResistanceTempl : public CrystalPlasticityUOBase
 {
 public:
   static InputParameters validParams();
 
-  CrystalPlasticitySlipResistance(const InputParameters & parameters);
+  CrystalPlasticitySlipResistanceTempl(const InputParameters & parameters);
 
-  virtual bool calcSlipResistance(unsigned int qp, std::vector<Real> & val) const = 0;
+  virtual bool calcSlipResistance(unsigned int qp, std::vector<GenericReal<is_ad>> & val) const = 0;
 };
+
+using CrystalPlasticitySlipResistance = CrystalPlasticitySlipResistanceTempl<false>;
+using ADCrystalPlasticitySlipResistance = CrystalPlasticitySlipResistanceTempl<true>;
