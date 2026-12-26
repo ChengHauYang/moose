@@ -10,11 +10,13 @@
 #include "SalehaniIrani3DCTraction.h"
 
 registerMooseObject("SolidMechanicsApp", SalehaniIrani3DCTraction);
+registerMooseObject("SolidMechanicsApp", ADSalehaniIrani3DCTraction);
 
+template <bool is_ad>
 InputParameters
-SalehaniIrani3DCTraction::validParams()
+SalehaniIrani3DCTractionTempl<is_ad>::validParams()
 {
-  InputParameters params = CZMComputeLocalTractionTotalBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("3D Coupled (3DC) cohesive law of Salehani and Irani with no damage");
   params.addRequiredParam<Real>(
       "normal_gap_at_maximum_normal_traction",
@@ -29,34 +31,32 @@ SalehaniIrani3DCTraction::validParams()
   return params;
 }
 
-SalehaniIrani3DCTraction::SalehaniIrani3DCTraction(const InputParameters & parameters)
-  : CZMComputeLocalTractionTotalBase(parameters),
-    _delta_u0({getParam<Real>("normal_gap_at_maximum_normal_traction"),
-               std::sqrt(2) * getParam<Real>("tangential_gap_at_maximum_shear_traction"),
-               std::sqrt(2) * getParam<Real>("tangential_gap_at_maximum_shear_traction")}),
-    _max_allowable_traction({getParam<Real>("maximum_normal_traction"),
-                             getParam<Real>("maximum_shear_traction"),
-                             getParam<Real>("maximum_shear_traction")})
+template <bool is_ad>
+SalehaniIrani3DCTractionTempl<is_ad>::SalehaniIrani3DCTractionTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _delta_u0(
+        {this->template getParam<Real>("normal_gap_at_maximum_normal_traction"),
+         std::sqrt(2) * this->template getParam<Real>("tangential_gap_at_maximum_shear_traction"),
+         std::sqrt(2) * this->template getParam<Real>("tangential_gap_at_maximum_shear_traction")}),
+    _max_allowable_traction({this->template getParam<Real>("maximum_normal_traction"),
+                             this->template getParam<Real>("maximum_shear_traction"),
+                             this->template getParam<Real>("maximum_shear_traction")})
 {
 }
 
-void
-SalehaniIrani3DCTraction::computeInterfaceTractionAndDerivatives()
+template <bool is_ad>
+GenericRealVectorValue<is_ad>
+SalehaniIrani3DCTractionTempl<is_ad>::computeTraction()
 {
-  _interface_traction[_qp] = computeTraction();
-  _dinterface_traction_djump[_qp] = computeTractionDerivatives();
-}
-
-RealVectorValue
-SalehaniIrani3DCTraction::computeTraction()
-{
+  using std::exp, std::sqrt;
 
   // The convention for ordering the traction is N, T, S, where N is the normal direction, and T and
   // S are two arbitrary tangential directions.
-  RealVectorValue traction_local;
+  GenericRealVectorValue<is_ad> traction_local;
 
   // temporary containers for auxiliary calculations
-  Real aa, x, exp_x, a_i, b_i;
+  GenericReal<is_ad> aa, x, exp_x, a_i, b_i;
   // index variable to avoid multiple redefinitions
   unsigned int i;
 
@@ -65,31 +65,36 @@ SalehaniIrani3DCTraction::computeTraction()
   {
     aa = _interface_displacement_jump[_qp](i) / _delta_u0(i);
     if (i > 0)
-      aa *= aa; // square for shear component
+      aa = aa * aa; // square for shear component
 
     x += aa;
   }
 
-  exp_x = std::exp(-x);
+  exp_x = exp(-x);
 
   for (i = 0; i < 3; i++)
   {
     if (i == 0)
-      aa = std::exp(1);
+      aa = exp(1);
     else
-      aa = std::sqrt(2 * std::exp(1));
+      aa = sqrt(2 * exp(1));
 
     a_i = _max_allowable_traction(i) * aa;
     b_i = _interface_displacement_jump[_qp](i) / _delta_u0(i);
     traction_local(i) = a_i * b_i * exp_x;
   }
 
+  if constexpr (!is_ad)
+    this->_dinterface_traction_djump[_qp] = computeTractionDerivatives();
+
   return traction_local;
 }
 
+template <>
 RankTwoTensor
-SalehaniIrani3DCTraction::computeTractionDerivatives()
+SalehaniIrani3DCTractionTempl<false>::computeTractionDerivatives()
 {
+  using std::exp, std::sqrt;
   RankTwoTensor traction_jump_derivatives_local;
 
   // this function computes the partial derivates of Tn[0][:], Tt[1][:], Ts[2][:]
@@ -119,7 +124,7 @@ SalehaniIrani3DCTraction::computeTractionDerivatives()
       aa *= aa;
     x += aa;
   }
-  exp_x = std::exp(-x);
+  exp_x = exp(-x);
 
   // compute partial derivatives in local coordiante wrt the displacement jump
   //            | dTn/dun dTn/dut dTn/dus |
@@ -131,9 +136,9 @@ SalehaniIrani3DCTraction::computeTractionDerivatives()
   for (i = 0; i < 3; i++)
   {
     if (i == 0) // alpha = 1
-      a_i = std::exp(1);
+      a_i = exp(1);
     else // alpha = 2
-      a_i = std::sqrt(2 * std::exp(1));
+      a_i = sqrt(2 * exp(1));
 
     a_i *= _max_allowable_traction(i);
     b_i = _interface_displacement_jump[_qp](i) / _delta_u0(i);
@@ -157,3 +162,6 @@ SalehaniIrani3DCTraction::computeTractionDerivatives()
 
   return traction_jump_derivatives_local;
 }
+
+template class SalehaniIrani3DCTractionTempl<false>;
+template class SalehaniIrani3DCTractionTempl<true>;

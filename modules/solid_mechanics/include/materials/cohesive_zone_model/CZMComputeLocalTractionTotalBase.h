@@ -10,6 +10,7 @@
 #pragma once
 
 #include "CZMComputeLocalTractionBase.h"
+#include "ADCZMComputeLocalTractionTotalBase.h"
 /**
  * Base class used to implement traction separetion laws for materials whose beahvior can be
  * described using only the total displacement jump. Traction separetion laws shall compute the
@@ -25,4 +26,30 @@ class CZMComputeLocalTractionTotalBase : public CZMComputeLocalTractionBase
 public:
   static InputParameters validParams();
   CZMComputeLocalTractionTotalBase(const InputParameters & parameters);
+};
+
+/** Share the total-jump law between the AD and analytic interface callbacks. */
+template <bool is_ad>
+class GenericCZMComputeLocalTractionTotalBase;
+
+template <>
+class GenericCZMComputeLocalTractionTotalBase<false> : public CZMComputeLocalTractionTotalBase
+{
+public:
+  using CZMComputeLocalTractionTotalBase::CZMComputeLocalTractionTotalBase;
+
+protected:
+  void computeInterfaceTractionAndDerivatives() override;
+  virtual RealVectorValue computeTraction() = 0;
+};
+
+template <>
+class GenericCZMComputeLocalTractionTotalBase<true> : public ADCZMComputeLocalTractionTotalBase
+{
+public:
+  using ADCZMComputeLocalTractionTotalBase::ADCZMComputeLocalTractionTotalBase;
+
+protected:
+  void computeInterfaceTraction() override;
+  virtual ADRealVectorValue computeTraction() = 0;
 };

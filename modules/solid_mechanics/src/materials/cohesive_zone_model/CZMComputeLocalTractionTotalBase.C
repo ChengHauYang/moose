@@ -25,3 +25,15 @@ CZMComputeLocalTractionTotalBase::CZMComputeLocalTractionTotalBase(
   : CZMComputeLocalTractionBase(parameters)
 {
 }
+
+void
+GenericCZMComputeLocalTractionTotalBase<false>::computeInterfaceTractionAndDerivatives()
+{
+  _interface_traction[_qp] = computeTraction();
+}
+
+void
+GenericCZMComputeLocalTractionTotalBase<true>::computeInterfaceTraction()
+{
+  _interface_traction[_qp] = computeTraction();
+}

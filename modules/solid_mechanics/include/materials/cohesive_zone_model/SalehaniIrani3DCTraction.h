@@ -15,17 +15,18 @@
  * Implementation of the non-stateful exponential traction separation law
  * proposed by Salehani, Mohsen Khajeh and Irani, Nilgoon 2018
  **/
-class SalehaniIrani3DCTraction : public CZMComputeLocalTractionTotalBase
+template <bool is_ad>
+class SalehaniIrani3DCTractionTempl : public GenericCZMComputeLocalTractionTotalBase<is_ad>
 {
+  using Base = GenericCZMComputeLocalTractionTotalBase<is_ad>;
+
 public:
   static InputParameters validParams();
-  SalehaniIrani3DCTraction(const InputParameters & parameters);
+  SalehaniIrani3DCTractionTempl(const InputParameters & parameters);
 
 protected:
-  void computeInterfaceTractionAndDerivatives() override;
-
   /// method computing the total traction
-  RealVectorValue computeTraction();
+  GenericRealVectorValue<is_ad> computeTraction() override;
 
   /// method computing the total traction derivatives w.r.t. the interface displacement jump
   RankTwoTensor computeTractionDerivatives();
@@ -35,4 +36,10 @@ protected:
 
   /// the vector representing the maximum allowed traction in each direction
   const RealVectorValue _max_allowable_traction;
+
+  using Base::_interface_displacement_jump;
+  using Base::_qp;
 };
+
+using SalehaniIrani3DCTraction = SalehaniIrani3DCTractionTempl<false>;
+using ADSalehaniIrani3DCTraction = SalehaniIrani3DCTractionTempl<true>;

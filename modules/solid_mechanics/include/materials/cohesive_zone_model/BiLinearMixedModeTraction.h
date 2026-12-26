@@ -16,22 +16,23 @@
  * described in Mixed-Mode Decohesion Finite Elements for the Simulation of Delamination in
  *Composite Materials, Pedro P. Camanho and Carlos G. Davila, NASA/TM-2002-211737
  **/
-class BiLinearMixedModeTraction : public CZMComputeLocalTractionTotalBase
+template <bool is_ad>
+class BiLinearMixedModeTractionTempl : public GenericCZMComputeLocalTractionTotalBase<is_ad>
 {
+  using Base = GenericCZMComputeLocalTractionTotalBase<is_ad>;
+
 public:
   static InputParameters validParams();
-  BiLinearMixedModeTraction(const InputParameters & parameters);
+  BiLinearMixedModeTractionTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties() override;
 
-  virtual void computeInterfaceTractionAndDerivatives() override;
-
   /// The traction-separation law
-  virtual RealVectorValue computeTraction();
+  GenericRealVectorValue<is_ad> computeTraction() override;
 
   /// Compute the total traction derivatives w.r.t. the interface displacement jump
-  virtual RankTwoTensor computeTractionDerivatives();
+  RankTwoTensor computeTractionDerivatives();
 
   // The damage evolution law
   virtual void computeDamage();
@@ -41,7 +42,7 @@ protected:
 
   ///@{
   /// damage variable
-  MaterialProperty<Real> & _d;
+  GenericMaterialProperty<Real, is_ad> & _d;
   const MaterialProperty<Real> & _d_old;
   ///@}
 
@@ -50,28 +51,28 @@ protected:
 
   // @{
   // The parameters in the damage evolution law
-  MaterialProperty<Real> & _delta_init;
-  MaterialProperty<Real> & _delta_final;
-  MaterialProperty<Real> & _delta_m;
+  GenericMaterialProperty<Real, is_ad> & _delta_init;
+  GenericMaterialProperty<Real, is_ad> & _delta_final;
+  GenericMaterialProperty<Real, is_ad> & _delta_m;
   // @}
 
   /// Mode I critical fracture toughness
-  const MaterialProperty<Real> & _GI_c;
+  const GenericMaterialProperty<Real, is_ad> & _GI_c;
 
   /// Mode II critical fracture toughness
-  const MaterialProperty<Real> & _GII_c;
+  const GenericMaterialProperty<Real, is_ad> & _GII_c;
 
   /// The normal strength
-  const MaterialProperty<Real> & _N;
+  const GenericMaterialProperty<Real, is_ad> & _N;
 
   /// The shear strength
-  const MaterialProperty<Real> & _S;
+  const GenericMaterialProperty<Real, is_ad> & _S;
 
   /// The B-K power law parameter
   const Real _eta;
 
   /// The mode mixity ratio
-  MaterialProperty<Real> & _beta;
+  GenericMaterialProperty<Real, is_ad> & _beta;
 
   /// The viscosity
   const Real _viscosity;
@@ -112,4 +113,12 @@ private:
   RealVectorValue _ddelta_m_ddelta;
   RealVectorValue _dd_ddelta;
   // @}
+
+  using Base::_base_name;
+  using Base::_dt;
+  using Base::_interface_displacement_jump;
+  using Base::_qp;
 };
+
+using BiLinearMixedModeTraction = BiLinearMixedModeTractionTempl<false>;
+using ADBiLinearMixedModeTraction = BiLinearMixedModeTractionTempl<true>;
