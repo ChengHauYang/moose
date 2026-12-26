@@ -11,11 +11,13 @@
 #include "MathUtils.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeLinearElasticPFFractureStress);
+registerMooseObject("SolidMechanicsApp", ADComputeLinearElasticPFFractureStress);
 
+template <bool is_ad>
 InputParameters
-ComputeLinearElasticPFFractureStress::validParams()
+ComputeLinearElasticPFFractureStressTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputePFFractureStressBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Computes the stress and free energy derivatives for the phase field "
                              "fracture model, with small strain");
   MooseEnum Decomposition("strain_spectral strain_vol_dev stress_spectral none", "none");
@@ -26,16 +28,19 @@ ComputeLinearElasticPFFractureStress::validParams()
   return params;
 }
 
-ComputeLinearElasticPFFractureStress::ComputeLinearElasticPFFractureStress(
+template <bool is_ad>
+ComputeLinearElasticPFFractureStressTempl<is_ad>::ComputeLinearElasticPFFractureStressTempl(
     const InputParameters & parameters)
-  : ComputePFFractureStressBase(parameters),
+  : Base(parameters),
     GuaranteeConsumer(this),
-    _decomposition_type(getParam<MooseEnum>("decomposition_type").getEnum<Decomposition_type>())
+    _decomposition_type(this->template getParam<MooseEnum>("decomposition_type")
+                            .template getEnum<Decomposition_type>())
 {
 }
 
+template <bool is_ad>
 void
-ComputeLinearElasticPFFractureStress::initialSetup()
+ComputeLinearElasticPFFractureStressTempl<is_ad>::initialSetup()
 {
   if ((_decomposition_type == Decomposition_type::strain_vol_dev ||
        _decomposition_type == Decomposition_type::strain_spectral) &&
@@ -45,60 +50,81 @@ ComputeLinearElasticPFFractureStress::initialSetup()
                "elasticity tensor materials");
 }
 
+template <bool is_ad>
 void
-ComputeLinearElasticPFFractureStress::computeStrainSpectral(Real & F_pos, Real & F_neg)
+ComputeLinearElasticPFFractureStressTempl<is_ad>::computeStrainSpectral(GenericReal<is_ad> & F_pos,
+                                                                        GenericReal<is_ad> & F_neg)
 {
   // Isotropic elasticity is assumed and should be enforced
-  const Real lambda = _elasticity_tensor[_qp](0, 0, 1, 1);
-  const Real mu = _elasticity_tensor[_qp](0, 1, 0, 1);
+  const auto lambda = _elasticity_tensor[_qp](0, 0, 1, 1);
+  const auto mu = _elasticity_tensor[_qp](0, 1, 0, 1);
 
   RankTwoTensor I2(RankTwoTensor::initIdentity);
 
   // Compute eigenvectors and eigenvalues of mechanical strain and projection tensor
   RankTwoTensor eigvec;
   std::vector<Real> eigval(LIBMESH_DIM);
-  RankFourTensor Ppos =
-      _mechanical_strain[_qp].positiveProjectionEigenDecomposition(eigval, eigvec);
+  RankFourTensor Ppos = MetaPhysicL::raw_value(_mechanical_strain[_qp])
+                            .positiveProjectionEigenDecomposition(eigval, eigvec);
   RankFourTensor I4sym(RankFourTensor::initIdentitySymmetricFour);
 
   // Calculate tensors of outerproduct of eigen vectors
-  std::vector<RankTwoTensor> etens(LIBMESH_DIM);
-
-  for (const auto i : make_range(Moose::dim))
-    etens[i] = RankTwoTensor::selfOuterProduct(eigvec.column(i));
-
-  // Separate out positive and negative eigen values
-  std::vector<Real> epos(LIBMESH_DIM), eneg(LIBMESH_DIM);
-  for (const auto i : make_range(Moose::dim))
+  GenericRankTwoTensor<is_ad> stress0pos, stress0neg;
+  GenericReal<is_ad> etrpos, etrneg, pval, nval;
+  if constexpr (is_ad)
   {
-    epos[i] = (std::abs(eigval[i]) + eigval[i]) / 2.0;
-    eneg[i] = -(std::abs(eigval[i]) - eigval[i]) / 2.0;
+    using std::abs;
+    const auto & strain = _mechanical_strain[_qp];
+    // Ppos maps both strain and its variations to the positive spectral part.
+    const auto positive = Ppos * strain;
+    const auto negative = strain - positive;
+    const auto tr = strain.trace();
+    etrpos = (abs(tr) + tr) / 2.0;
+    etrneg = tr - etrpos;
+    stress0pos = lambda * etrpos * I2 + 2.0 * mu * positive;
+    stress0neg = lambda * etrneg * I2 + 2.0 * mu * negative;
+    pval = positive.doubleContraction(positive);
+    nval = negative.doubleContraction(negative);
   }
-
-  // Seprate positive and negative sums of all eigenvalues
-  Real etr = 0.0;
-  for (const auto i : make_range(Moose::dim))
-    etr += eigval[i];
-
-  const Real etrpos = (std::abs(etr) + etr) / 2.0;
-  const Real etrneg = -(std::abs(etr) - etr) / 2.0;
-
-  // Calculate the tensile (postive) and compressive (negative) parts of stress
-  RankTwoTensor stress0pos, stress0neg;
-  for (const auto i : make_range(Moose::dim))
+  else
   {
-    stress0pos += etens[i] * (lambda * etrpos + 2.0 * mu * epos[i]);
-    stress0neg += etens[i] * (lambda * etrneg + 2.0 * mu * eneg[i]);
-  }
+    std::vector<RankTwoTensor> etens(LIBMESH_DIM);
 
-  // sum squares of epos and eneg
-  Real pval(0.0), nval(0.0);
-  for (const auto i : make_range(Moose::dim))
-  {
-    pval += epos[i] * epos[i];
-    nval += eneg[i] * eneg[i];
-  }
+    for (const auto i : make_range(Moose::dim))
+      etens[i] = RankTwoTensor::selfOuterProduct(eigvec.column(i));
 
+    // Separate out positive and negative eigen values
+    std::vector<Real> epos(LIBMESH_DIM), eneg(LIBMESH_DIM);
+    for (const auto i : make_range(Moose::dim))
+    {
+      epos[i] = (std::abs(eigval[i]) + eigval[i]) / 2.0;
+      eneg[i] = -(std::abs(eigval[i]) - eigval[i]) / 2.0;
+    }
+
+    // Seprate positive and negative sums of all eigenvalues
+    Real etr = 0.0;
+    for (const auto i : make_range(Moose::dim))
+      etr += eigval[i];
+
+    etrpos = (std::abs(etr) + etr) / 2.0;
+    etrneg = -(std::abs(etr) - etr) / 2.0;
+
+    // Calculate the tensile (postive) and compressive (negative) parts of stress
+
+    for (const auto i : make_range(Moose::dim))
+    {
+      stress0pos += etens[i] * (lambda * etrpos + 2.0 * mu * epos[i]);
+      stress0neg += etens[i] * (lambda * etrneg + 2.0 * mu * eneg[i]);
+    }
+
+    // sum squares of epos and eneg
+    pval = nval = 0.0;
+    for (const auto i : make_range(Moose::dim))
+    {
+      pval += epos[i] * epos[i];
+      nval += eneg[i] * eneg[i];
+    }
+  }
   _stress[_qp] = stress0pos * _D[_qp] - _pressure[_qp] * I2 * _I[_qp] + stress0neg;
 
   // Energy with positive principal strains
@@ -112,14 +138,17 @@ ComputeLinearElasticPFFractureStress::computeStrainSpectral(Real & F_pos, Real &
   // Used in StressDivergencePFFracTensors off-diagonal Jacobian
   _dstress_dc[_qp] = stress0pos * _dDdc[_qp] - _pressure[_qp] * I2 * _dIdc[_qp];
 
-  _Jacobian_mult[_qp] = (I4sym - (1 - _D[_qp]) * Ppos) * _elasticity_tensor[_qp];
+  if constexpr (!is_ad)
+    this->_Jacobian_mult[_qp] = (I4sym - (1 - _D[_qp]) * Ppos) * _elasticity_tensor[_qp];
 }
 
+template <bool is_ad>
 void
-ComputeLinearElasticPFFractureStress::computeStressSpectral(Real & F_pos, Real & F_neg)
+ComputeLinearElasticPFFractureStressTempl<is_ad>::computeStressSpectral(GenericReal<is_ad> & F_pos,
+                                                                        GenericReal<is_ad> & F_neg)
 {
   // Compute Uncracked stress
-  RankTwoTensor stress = _elasticity_tensor[_qp] * _mechanical_strain[_qp];
+  GenericRankTwoTensor<is_ad> stress = _elasticity_tensor[_qp] * _mechanical_strain[_qp];
 
   RankTwoTensor I2(RankTwoTensor::initIdentity);
 
@@ -127,11 +156,12 @@ ComputeLinearElasticPFFractureStress::computeStressSpectral(Real & F_pos, Real &
   RankFourTensor I4sym(RankFourTensor::initIdentitySymmetricFour);
   std::vector<Real> eigval;
   RankTwoTensor eigvec;
-  RankFourTensor Ppos = stress.positiveProjectionEigenDecomposition(eigval, eigvec);
+  RankFourTensor Ppos =
+      MetaPhysicL::raw_value(stress).positiveProjectionEigenDecomposition(eigval, eigvec);
 
   // Project the positive and negative stresses
-  RankTwoTensor stress0pos = Ppos * stress;
-  RankTwoTensor stress0neg = stress - stress0pos;
+  GenericRankTwoTensor<is_ad> stress0pos = Ppos * stress;
+  GenericRankTwoTensor<is_ad> stress0neg = stress - stress0pos;
 
   // Compute the positive and negative elastic energies
   F_pos = (stress0pos).doubleContraction(_mechanical_strain[_qp]) / 2.0;
@@ -146,34 +176,37 @@ ComputeLinearElasticPFFractureStress::computeStressSpectral(Real & F_pos, Real &
   // Used in StressDivergencePFFracTensors off-diagonal Jacobian
   _dstress_dc[_qp] = stress0pos * _dDdc[_qp] - _pressure[_qp] * I2 * _dIdc[_qp];
 
-  _Jacobian_mult[_qp] = (I4sym - (1 - _D[_qp]) * Ppos) * _elasticity_tensor[_qp];
+  if constexpr (!is_ad)
+    this->_Jacobian_mult[_qp] = (I4sym - (1 - _D[_qp]) * Ppos) * _elasticity_tensor[_qp];
 }
 
+template <bool is_ad>
 void
-ComputeLinearElasticPFFractureStress::computeStrainVolDev(Real & F_pos, Real & F_neg)
+ComputeLinearElasticPFFractureStressTempl<is_ad>::computeStrainVolDev(GenericReal<is_ad> & F_pos,
+                                                                      GenericReal<is_ad> & F_neg)
 {
   // Isotropic elasticity is assumed and should be enforced
-  const Real lambda = _elasticity_tensor[_qp](0, 0, 1, 1);
-  const Real mu = _elasticity_tensor[_qp](0, 1, 0, 1);
-  const Real k = lambda + 2.0 * mu / LIBMESH_DIM;
+  const auto lambda = _elasticity_tensor[_qp](0, 0, 1, 1);
+  const auto mu = _elasticity_tensor[_qp](0, 1, 0, 1);
+  const auto k = lambda + 2.0 * mu / LIBMESH_DIM;
 
   RankTwoTensor I2(RankTwoTensor::initIdentity);
   RankFourTensor I2I2 = I2.outerProduct(I2);
 
   RankFourTensor Jacobian_pos, Jacobian_neg;
-  RankTwoTensor strain0vol, strain0dev;
-  RankTwoTensor stress0pos, stress0neg;
-  Real strain0tr, strain0tr_neg, strain0tr_pos;
+  GenericRankTwoTensor<is_ad> strain0vol, strain0dev;
+  GenericRankTwoTensor<is_ad> stress0pos, stress0neg;
+  GenericReal<is_ad> strain0tr, strain0tr_neg, strain0tr_pos;
 
   strain0dev = _mechanical_strain[_qp].deviatoric();
   strain0vol = _mechanical_strain[_qp] - strain0dev;
   strain0tr = _mechanical_strain[_qp].trace();
-  strain0tr_neg = std::min(strain0tr, 0.0);
+  strain0tr_neg = std::min(strain0tr, GenericReal<is_ad>(0.0));
   strain0tr_pos = strain0tr - strain0tr_neg;
   stress0neg = k * strain0tr_neg * I2;
   stress0pos = _elasticity_tensor[_qp] * _mechanical_strain[_qp] - stress0neg;
   // Energy with positive principal strains
-  RankTwoTensor strain0dev2 = strain0dev * strain0dev;
+  GenericRankTwoTensor<is_ad> strain0dev2 = strain0dev * strain0dev;
   F_pos = 0.5 * k * strain0tr_pos * strain0tr_pos + mu * strain0dev2.trace();
   F_neg = 0.5 * k * strain0tr_neg * strain0tr_neg;
 
@@ -186,16 +219,20 @@ ComputeLinearElasticPFFractureStress::computeStrainVolDev(Real & F_pos, Real & F
   // Used in StressDivergencePFFracTensors off-diagonal Jacobian
   _dstress_dc[_qp] = stress0pos * _dDdc[_qp] - _pressure[_qp] * I2 * _dIdc[_qp];
 
-  if (strain0tr < 0)
-    Jacobian_neg = k * I2I2;
-  Jacobian_pos = _elasticity_tensor[_qp] - Jacobian_neg;
-  _Jacobian_mult[_qp] = _D[_qp] * Jacobian_pos + Jacobian_neg;
+  if constexpr (!is_ad)
+  {
+    if (strain0tr < 0)
+      Jacobian_neg = k * I2I2;
+    Jacobian_pos = _elasticity_tensor[_qp] - Jacobian_neg;
+    this->_Jacobian_mult[_qp] = _D[_qp] * Jacobian_pos + Jacobian_neg;
+  }
 }
 
+template <bool is_ad>
 void
-ComputeLinearElasticPFFractureStress::computeQpStress()
+ComputeLinearElasticPFFractureStressTempl<is_ad>::computeQpStress()
 {
-  Real F_pos, F_neg;
+  GenericReal<is_ad> F_pos, F_neg;
   RankTwoTensor I2(RankTwoTensor::initIdentity);
 
   switch (_decomposition_type)
@@ -211,7 +248,7 @@ ComputeLinearElasticPFFractureStress::computeQpStress()
       break;
     default:
     {
-      RankTwoTensor stress = _elasticity_tensor[_qp] * _mechanical_strain[_qp];
+      GenericRankTwoTensor<is_ad> stress = _elasticity_tensor[_qp] * _mechanical_strain[_qp];
       F_pos = stress.doubleContraction(_mechanical_strain[_qp]) / 2.0;
       F_neg = 0.0;
       if (_use_current_hist)
@@ -219,12 +256,13 @@ ComputeLinearElasticPFFractureStress::computeQpStress()
 
       _stress[_qp] = _D[_qp] * stress - _pressure[_qp] * I2 * _I[_qp];
       _dstress_dc[_qp] = stress * _dDdc[_qp] - _pressure[_qp] * I2 * _dIdc[_qp];
-      _Jacobian_mult[_qp] = _D[_qp] * _elasticity_tensor[_qp];
+      if constexpr (!is_ad)
+        this->_Jacobian_mult[_qp] = _D[_qp] * _elasticity_tensor[_qp];
     }
   }
 
   // // Assign history variable
-  Real hist_variable = _H_old[_qp];
+  GenericReal<is_ad> hist_variable = _H_old[_qp];
   if (_use_snes_vi_solver)
   {
     _H[_qp] = F_pos;
@@ -254,3 +292,6 @@ ComputeLinearElasticPFFractureStress::computeQpStress()
   _d2Ed2c[_qp] = hist_variable * _d2Dd2c[_qp] -
                  _pressure[_qp] * _mechanical_strain[_qp].trace() * _d2Id2c[_qp];
 }
+
+template class ComputeLinearElasticPFFractureStressTempl<false>;
+template class ComputeLinearElasticPFFractureStressTempl<true>;

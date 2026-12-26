@@ -11,9 +11,11 @@
 #include "libmesh/quadrature.h"
 
 registerMooseObject("SolidMechanicsApp", GBRelaxationStrainIncrement);
+registerMooseObject("SolidMechanicsApp", ADGBRelaxationStrainIncrement);
 
+template <bool is_ad>
 InputParameters
-GBRelaxationStrainIncrement::validParams()
+GBRelaxationStrainIncrementTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription(
@@ -25,23 +27,31 @@ GBRelaxationStrainIncrement::validParams()
   return params;
 }
 
-GBRelaxationStrainIncrement::GBRelaxationStrainIncrement(const InputParameters & parameters)
+template <bool is_ad>
+GBRelaxationStrainIncrementTempl<is_ad>::GBRelaxationStrainIncrementTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _prefactor(getMaterialProperty<Real>("prefactor_name")),
-    _gb_normal_tensor(getMaterialProperty<RankTwoTensor>("gb_normal_name")),
-    _strain_increment(
-        declareProperty<RankTwoTensor>(getParam<MaterialPropertyName>("property_name")))
+    _prefactor(this->template getGenericMaterialProperty<Real, is_ad>("prefactor_name")),
+    _gb_normal_tensor(
+        this->template getGenericMaterialProperty<RankTwoTensor, is_ad>("gb_normal_name")),
+    _strain_increment(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("property_name")))
 {
 }
 
+template <bool is_ad>
 void
-GBRelaxationStrainIncrement::initQpStatefulProperties()
+GBRelaxationStrainIncrementTempl<is_ad>::initQpStatefulProperties()
 {
   _strain_increment[_qp].zero();
 }
 
+template <bool is_ad>
 void
-GBRelaxationStrainIncrement::computeQpProperties()
+GBRelaxationStrainIncrementTempl<is_ad>::computeQpProperties()
 {
   _strain_increment[_qp] = _prefactor[_qp] * _dt * _gb_normal_tensor[_qp];
 }
+
+template class GBRelaxationStrainIncrementTempl<false>;
+template class GBRelaxationStrainIncrementTempl<true>;

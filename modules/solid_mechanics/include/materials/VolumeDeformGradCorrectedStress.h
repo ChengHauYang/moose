@@ -19,23 +19,27 @@
  * VolumeDeformGradCorrectedStress transforms the Cauchy stress calculated in the previous
  *configuration to its configuration
  **/
-class VolumeDeformGradCorrectedStress : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class VolumeDeformGradCorrectedStressTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  VolumeDeformGradCorrectedStress(const InputParameters & parameters);
+  VolumeDeformGradCorrectedStressTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties();
   virtual void computeQpProperties();
   virtual void computeQpStress();
 
-  const MaterialProperty<RankTwoTensor> & _pre_stress;
-  const MaterialProperty<RankTwoTensor> & _deformation_gradient;
-  const MaterialProperty<RankFourTensor> * const _pre_Jacobian_mult;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _pre_stress;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _deformation_gradient;
+  const GenericMaterialProperty<RankFourTensor, is_ad> * const _pre_Jacobian_mult;
 
   /// The stress tensor transformed to the current configuration
-  MaterialProperty<RankTwoTensor> & _stress;
-  MaterialProperty<RankFourTensor> * const _Jacobian_mult;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _stress;
+  GenericMaterialProperty<RankFourTensor, is_ad> * const _Jacobian_mult;
 };
+
+using VolumeDeformGradCorrectedStress = VolumeDeformGradCorrectedStressTempl<false>;
+using ADVolumeDeformGradCorrectedStress = VolumeDeformGradCorrectedStressTempl<true>;

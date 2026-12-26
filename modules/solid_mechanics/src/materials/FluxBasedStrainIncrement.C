@@ -11,9 +11,11 @@
 #include "libmesh/quadrature.h"
 
 registerMooseObject("SolidMechanicsApp", FluxBasedStrainIncrement);
+registerMooseObject("SolidMechanicsApp", ADFluxBasedStrainIncrement);
 
+template <bool is_ad>
 InputParameters
-FluxBasedStrainIncrement::validParams()
+FluxBasedStrainIncrementTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription("Compute strain increment based on flux");
@@ -26,27 +28,32 @@ FluxBasedStrainIncrement::validParams()
   return params;
 }
 
-FluxBasedStrainIncrement::FluxBasedStrainIncrement(const InputParameters & parameters)
+template <bool is_ad>
+FluxBasedStrainIncrementTempl<is_ad>::FluxBasedStrainIncrementTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _grad_jx(&coupledGradient("xflux")),
-    _has_yflux(isCoupled("yflux")),
-    _has_zflux(isCoupled("zflux")),
-    _grad_jy(_has_yflux ? &coupledGradient("yflux") : nullptr),
-    _grad_jz(_has_zflux ? &coupledGradient("zflux") : nullptr),
-    _gb(isCoupled("gb") ? coupledValue("gb") : _zero),
-    _strain_increment(
-        declareProperty<RankTwoTensor>(getParam<MaterialPropertyName>("property_name")))
+    _grad_jx(&this->template coupledGenericGradient<is_ad>("xflux")),
+    _has_yflux(this->isCoupled("yflux")),
+    _has_zflux(this->isCoupled("zflux")),
+    _grad_jy(_has_yflux ? &this->template coupledGenericGradient<is_ad>("yflux") : nullptr),
+    _grad_jz(_has_zflux ? &this->template coupledGenericGradient<is_ad>("zflux") : nullptr),
+    _gb(this->isCoupled("gb") ? this->template coupledGenericValue<is_ad>("gb")
+                              : this->template genericZeroValue<is_ad>()),
+    _strain_increment(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("property_name")))
 {
 }
 
+template <bool is_ad>
 void
-FluxBasedStrainIncrement::initQpStatefulProperties()
+FluxBasedStrainIncrementTempl<is_ad>::initQpStatefulProperties()
 {
   _strain_increment[_qp].zero();
 }
 
+template <bool is_ad>
 void
-FluxBasedStrainIncrement::computeQpProperties()
+FluxBasedStrainIncrementTempl<is_ad>::computeQpProperties()
 {
   computeFluxGradTensor();
 
@@ -54,8 +61,9 @@ FluxBasedStrainIncrement::computeQpProperties()
   _strain_increment[_qp] *= (1.0 - _gb[_qp]) * _dt;
 }
 
+template <bool is_ad>
 void
-FluxBasedStrainIncrement::computeFluxGradTensor()
+FluxBasedStrainIncrementTempl<is_ad>::computeFluxGradTensor()
 {
   _flux_grad_tensor.zero();
 
@@ -67,3 +75,6 @@ FluxBasedStrainIncrement::computeFluxGradTensor()
   if (_has_zflux)
     _flux_grad_tensor.fillRow(2, (*_grad_jz)[_qp]);
 }
+
+template class FluxBasedStrainIncrementTempl<false>;
+template class FluxBasedStrainIncrementTempl<true>;

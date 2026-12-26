@@ -9,17 +9,25 @@
 
 #pragma once
 
+#include "ADComputeStressBase.h"
+
 #include "ComputeStressBase.h"
 
 /**
   ComputePFFractureStressBase is the base class for stress in phase field fracture model
  */
-class ComputePFFractureStressBase : public ComputeStressBase
+template <bool is_ad>
+class ComputePFFractureStressBaseTempl
+  : public std::
+        conditional_t<is_ad, DerivativeMaterialInterface<ADComputeStressBase>, ComputeStressBase>
 {
+  using Base = std::
+      conditional_t<is_ad, DerivativeMaterialInterface<ADComputeStressBase>, ComputeStressBase>;
+
 public:
   static InputParameters validParams();
 
-  ComputePFFractureStressBase(const InputParameters & parameters);
+  ComputePFFractureStressBaseTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties() override;
@@ -27,19 +35,19 @@ protected:
   /// Name of the elasticity tensor material property
   const std::string _elasticity_tensor_name;
   /// Elasticity tensor material property
-  const MaterialProperty<RankFourTensor> & _elasticity_tensor;
+  const GenericMaterialProperty<RankFourTensor, is_ad> & _elasticity_tensor;
 
   /// Coupled order parameter defining the crack
-  const VariableValue & _c;
+  const GenericVariableValue<is_ad> & _c;
 
   /// Material property defining crack width, declared elsewhere
-  const MaterialProperty<Real> & _l;
+  const GenericMaterialProperty<Real, is_ad> & _l;
 
   /// Material property defining gc parameter, declared elsewhere
-  const MaterialProperty<Real> & _gc;
+  const GenericMaterialProperty<Real, is_ad> & _gc;
 
   /// Material property defining pressure, declared elsewhere
-  const MaterialProperty<Real> & _pressure;
+  const GenericMaterialProperty<Real, is_ad> & _pressure;
 
   /// Use current value of history variable
   bool _use_current_hist;
@@ -48,44 +56,50 @@ protected:
   bool _use_snes_vi_solver;
 
   /// History variable that prevents crack healing, declared in this material
-  MaterialProperty<Real> & _H;
+  GenericMaterialProperty<Real, is_ad> & _H;
 
   /// Old value of history variable
   const MaterialProperty<Real> & _H_old;
 
   /// material property for fracture energy barrier
-  const MaterialProperty<Real> & _barrier;
+  const GenericMaterialProperty<Real, is_ad> & _barrier;
 
   /// Material property for elastic energy
-  MaterialProperty<Real> & _E;
+  GenericMaterialProperty<Real, is_ad> & _E;
 
   /// Derivative of elastic energy w.r.t damage variable
-  MaterialProperty<Real> & _dEdc;
+  GenericMaterialProperty<Real, is_ad> & _dEdc;
 
   /// Second-order derivative of elastic energy w.r.t damage variable
-  MaterialProperty<Real> & _d2Ed2c;
+  GenericMaterialProperty<Real, is_ad> & _d2Ed2c;
 
   /// Derivative of stress w.r.t damage variable
-  MaterialProperty<RankTwoTensor> & _dstress_dc;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _dstress_dc;
 
   /// Second-order derivative of elastic energy w.r.t damage variable and strain
-  MaterialProperty<RankTwoTensor> & _d2Fdcdstrain;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _d2Fdcdstrain;
 
   /// Material property for energetic degradation function
-  const MaterialProperty<Real> & _D;
+  const GenericMaterialProperty<Real, is_ad> & _D;
 
   /// Derivative of degradation function w.r.t damage variable
-  const MaterialProperty<Real> & _dDdc;
+  const GenericMaterialProperty<Real, is_ad> & _dDdc;
 
   /// Second-order derivative of degradation w.r.t damage variable
-  const MaterialProperty<Real> & _d2Dd2c;
+  const GenericMaterialProperty<Real, is_ad> & _d2Dd2c;
 
   /// Material property for damage indicator function
-  const MaterialProperty<Real> & _I;
+  const GenericMaterialProperty<Real, is_ad> & _I;
 
   /// Derivative of damage indicator function w.r.t damage variable
-  const MaterialProperty<Real> & _dIdc;
+  const GenericMaterialProperty<Real, is_ad> & _dIdc;
 
   /// Second-order derivative of damage indicator function w.r.t damage variable
-  const MaterialProperty<Real> & _d2Id2c;
+  const GenericMaterialProperty<Real, is_ad> & _d2Id2c;
+
+  using Base::_base_name;
+  using Base::_qp;
 };
+
+using ComputePFFractureStressBase = ComputePFFractureStressBaseTempl<false>;
+using ADComputePFFractureStressBase = ComputePFFractureStressBaseTempl<true>;

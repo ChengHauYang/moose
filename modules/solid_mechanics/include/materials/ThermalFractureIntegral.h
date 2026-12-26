@@ -17,12 +17,13 @@
  * ThermalFractureIntegral computes the summation of the derivative of the
  * eigenstrains with respect to temperature.
  */
-class ThermalFractureIntegral : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class ThermalFractureIntegralTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  ThermalFractureIntegral(const InputParameters & parameters);
+  ThermalFractureIntegralTempl(const InputParameters & parameters);
 
   virtual void computeQpProperties() override;
 
@@ -30,6 +31,9 @@ protected:
   /// Base name of the material system
   const std::string _base_name;
   const std::vector<MaterialPropertyName> _eigenstrain_names;
-  std::vector<const MaterialProperty<RankTwoTensor> *> _deigenstrain_dT;
-  MaterialProperty<RankTwoTensor> & _total_deigenstrain_dT;
+  std::vector<const GenericMaterialProperty<RankTwoTensor, is_ad> *> _deigenstrain_dT;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _total_deigenstrain_dT;
 };
+
+using ThermalFractureIntegral = ThermalFractureIntegralTempl<false>;
+using ADThermalFractureIntegral = ThermalFractureIntegralTempl<true>;

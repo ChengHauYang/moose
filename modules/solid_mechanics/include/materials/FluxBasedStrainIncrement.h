@@ -17,12 +17,13 @@
  * FluxBasedStrainIncrement computes strain increment based on flux (vacancy)
  * Forest et. al. MSMSE 2015
  */
-class FluxBasedStrainIncrement : public DerivativeMaterialInterface<Material>
+template <bool is_ad>
+class FluxBasedStrainIncrementTempl : public DerivativeMaterialInterface<Material>
 {
 public:
   static InputParameters validParams();
 
-  FluxBasedStrainIncrement(const InputParameters & parameters);
+  FluxBasedStrainIncrementTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties();
@@ -30,15 +31,18 @@ protected:
 
   virtual void computeFluxGradTensor();
 
-  const VariableGradient * const _grad_jx;
+  const GenericVariableGradient<is_ad> * const _grad_jx;
   bool _has_yflux;
   bool _has_zflux;
-  const VariableGradient * const _grad_jy;
-  const VariableGradient * const _grad_jz;
+  const GenericVariableGradient<is_ad> * const _grad_jy;
+  const GenericVariableGradient<is_ad> * const _grad_jz;
 
-  const VariableValue & _gb;
+  const GenericVariableValue<is_ad> & _gb;
 
-  MaterialProperty<RankTwoTensor> & _strain_increment;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _strain_increment;
 
-  RankTwoTensor _flux_grad_tensor;
+  GenericRankTwoTensor<is_ad> _flux_grad_tensor;
 };
+
+using FluxBasedStrainIncrement = FluxBasedStrainIncrementTempl<false>;
+using ADFluxBasedStrainIncrement = FluxBasedStrainIncrementTempl<true>;

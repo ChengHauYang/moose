@@ -10,9 +10,11 @@
 #include "ComputeDeformGradBasedStress.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeDeformGradBasedStress);
+registerMooseObject("SolidMechanicsApp", ADComputeDeformGradBasedStress);
 
+template <bool is_ad>
 InputParameters
-ComputeDeformGradBasedStress::validParams()
+ComputeDeformGradBasedStressTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription("Computes stress based on Lagrangian strain");
@@ -25,36 +27,48 @@ ComputeDeformGradBasedStress::validParams()
   return params;
 }
 
-ComputeDeformGradBasedStress::ComputeDeformGradBasedStress(const InputParameters & parameters)
+template <bool is_ad>
+ComputeDeformGradBasedStressTempl<is_ad>::ComputeDeformGradBasedStressTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _deformation_gradient(getMaterialProperty<RankTwoTensor>("deform_grad_name")),
-    _elasticity_tensor(getMaterialProperty<RankFourTensor>("elasticity_tensor_name")),
-    _stress(declareProperty<RankTwoTensor>(getParam<MaterialPropertyName>("stress_name"))),
-    _Jacobian_mult(declareProperty<RankFourTensor>(getParam<MaterialPropertyName>("jacobian_name")))
+    _deformation_gradient(
+        this->template getGenericMaterialProperty<RankTwoTensor, is_ad>("deform_grad_name")),
+    _elasticity_tensor(
+        this->template getGenericMaterialProperty<RankFourTensor, is_ad>("elasticity_tensor_name")),
+    _stress(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("stress_name"))),
+    _Jacobian_mult(this->template declareGenericProperty<RankFourTensor, is_ad>(
+        this->template getParam<MaterialPropertyName>("jacobian_name")))
 {
 }
 
+template <bool is_ad>
 void
-ComputeDeformGradBasedStress::initQpStatefulProperties()
+ComputeDeformGradBasedStressTempl<is_ad>::initQpStatefulProperties()
 {
   _stress[_qp].zero();
 }
 
+template <bool is_ad>
 void
-ComputeDeformGradBasedStress::computeQpProperties()
+ComputeDeformGradBasedStressTempl<is_ad>::computeQpProperties()
 {
   computeQpStress();
 }
 
+template <bool is_ad>
 void
-ComputeDeformGradBasedStress::computeQpStress()
+ComputeDeformGradBasedStressTempl<is_ad>::computeQpStress()
 {
   const RankTwoTensor iden(RankTwoTensor::initIdentity);
-  RankTwoTensor ee =
+  const auto ee =
       0.5 * (_deformation_gradient[_qp].transpose() * _deformation_gradient[_qp] - iden);
-  RankTwoTensor pk2 = _elasticity_tensor[_qp] * ee;
+  const auto pk2 = _elasticity_tensor[_qp] * ee;
 
   _stress[_qp] = _deformation_gradient[_qp] * pk2 * _deformation_gradient[_qp].transpose() /
                  _deformation_gradient[_qp].det();
   _Jacobian_mult[_qp] = _elasticity_tensor[_qp];
 }
+
+template class ComputeDeformGradBasedStressTempl<false>;
+template class ComputeDeformGradBasedStressTempl<true>;

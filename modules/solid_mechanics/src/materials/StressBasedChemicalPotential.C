@@ -10,9 +10,11 @@
 #include "StressBasedChemicalPotential.h"
 
 registerMooseObject("SolidMechanicsApp", StressBasedChemicalPotential);
+registerMooseObject("SolidMechanicsApp", ADStressBasedChemicalPotential);
 
+template <bool is_ad>
 InputParameters
-StressBasedChemicalPotential::validParams()
+StressBasedChemicalPotentialTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addClassDescription("Chemical potential from stress");
@@ -26,24 +28,30 @@ StressBasedChemicalPotential::validParams()
   return params;
 }
 
-StressBasedChemicalPotential::StressBasedChemicalPotential(const InputParameters & parameters)
+template <bool is_ad>
+StressBasedChemicalPotentialTempl<is_ad>::StressBasedChemicalPotentialTempl(
+    const InputParameters & parameters)
   : DerivativeMaterialInterface<Material>(parameters),
-    _chemical_potential(declareProperty<Real>(getParam<MaterialPropertyName>("property_name"))),
-    _stress_old(getMaterialPropertyOld<RankTwoTensor>("stress_name")),
-    _direction_tensor(getMaterialProperty<RealTensorValue>("direction_tensor_name")),
-    _prefactor(getMaterialProperty<Real>("prefactor_name")),
-    _has_coupled_c(isCoupled("c") && !isCoupledConstant("c"))
+    _chemical_potential(this->template declareGenericProperty<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("property_name"))),
+    _stress_old(this->template getMaterialPropertyOld<RankTwoTensor>("stress_name")),
+    _direction_tensor(
+        this->template getGenericMaterialProperty<Direction, is_ad>("direction_tensor_name")),
+    _prefactor(this->template getGenericMaterialProperty<Real, is_ad>("prefactor_name")),
+    _has_coupled_c(this->isCoupled("c") && !isCoupledConstant("c"))
 {
   if (_has_coupled_c)
   {
-    _dchemical_potential = &declarePropertyDerivative<Real>(
-        getParam<MaterialPropertyName>("property_name"), coupledName("c", 0));
-    _dprefactor_dc = &getMaterialPropertyDerivative<Real>("prefactor_name", coupledName("c", 0));
+    _dchemical_potential = &this->template declarePropertyDerivative<Real, is_ad>(
+        this->template getParam<MaterialPropertyName>("property_name"), this->coupledName("c", 0));
+    _dprefactor_dc = &this->template getMaterialPropertyDerivative<Real, is_ad>(
+        "prefactor_name", this->coupledName("c", 0));
   }
 }
 
+template <bool is_ad>
 void
-StressBasedChemicalPotential::initQpStatefulProperties()
+StressBasedChemicalPotentialTempl<is_ad>::initQpStatefulProperties()
 {
   _chemical_potential[_qp] = 0.0;
 
@@ -51,14 +59,18 @@ StressBasedChemicalPotential::initQpStatefulProperties()
     (*_dchemical_potential)[_qp] = 0.0;
 }
 
+template <bool is_ad>
 void
-StressBasedChemicalPotential::computeQpProperties()
+StressBasedChemicalPotentialTempl<is_ad>::computeQpProperties()
 {
-  RankTwoTensor direction_tensor_rank_two = _direction_tensor[_qp];
+  GenericRankTwoTensor<is_ad> direction_tensor_rank_two = _direction_tensor[_qp];
   _chemical_potential[_qp] =
-      -_stress_old[_qp].doubleContraction(direction_tensor_rank_two) * _prefactor[_qp];
+      -direction_tensor_rank_two.doubleContraction(_stress_old[_qp]) * _prefactor[_qp];
 
   if (_has_coupled_c)
     (*_dchemical_potential)[_qp] =
-        -_stress_old[_qp].doubleContraction(direction_tensor_rank_two) * (*_dprefactor_dc)[_qp];
+        -direction_tensor_rank_two.doubleContraction(_stress_old[_qp]) * (*_dprefactor_dc)[_qp];
 }
+
+template class StressBasedChemicalPotentialTempl<false>;
+template class StressBasedChemicalPotentialTempl<true>;

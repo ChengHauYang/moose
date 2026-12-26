@@ -596,4 +596,84 @@
     capabilities = 'library_mode=dynamic & installation_type=in_tree'
     valgrind = NONE
   []
+  [ad_phase_mix]
+    type = PetscJacobianTester
+    input = phase_mix.i
+    issues = '#34582'
+    design = 'ADTwoPhaseStressMaterial.md'
+    requirement = 'The system shall differentiate stress with respect to phase weights and both phase strains.'
+  []
+  [ad_deformation_split]
+    type = PetscJacobianTester
+    input = deformation_split.i
+    issues = '#34582'
+    design = 'ADComputeDeformGradBasedStress.md ADComputeVolumetricDeformGrad.md ADVolumeDeformGradCorrectedStress.md'
+    requirement = 'The system shall differentiate the corrected Cauchy stress through a deformation gradient split.'
+  []
+  [ad_flux_relaxation]
+    type = PetscJacobianTester
+    input = flux_relaxation.i
+    issues = '#34582'
+    design = 'ADFluxBasedStrainIncrement.md ADGBRelaxationStrainIncrement.md'
+    requirement = 'The system shall include grain boundary relaxation and flux gradient contributions in the accumulated strain Jacobian.'
+  []
+  [ad_variable_eigenstrain]
+    type = PetscJacobianTester
+    input = variable_eigenstrain.i
+    issues = '#34582'
+    design = 'ADComputeVariableEigenstrain.md'
+    requirement = 'The system shall propagate the derivatives of a multivariable eigenstrain prefactor to the displacement residual.'
+  []
+  [ad_fracture]
+    type = PetscJacobianTester
+    input = fracture.i
+    issues = '#34582'
+    design = 'ADComputeLinearElasticPFFractureStress.md'
+    requirement = 'The system shall assemble both displacement and damage couplings with current fracture history.'
+  []
+  [ad_fracture_strain_spectral]
+    type = PetscJacobianTester
+    input = fracture.i
+    issues = '#34582'
+    design = 'ADComputeLinearElasticPFFractureStress.md'
+    requirement = 'The system shall include displacement and damage derivatives for the strain spectral energy split.'
+    cli_args = 'Materials/stress/decomposition_type=strain_spectral'
+  []
+  [ad_fracture_stress_spectral]
+    type = PetscJacobianTester
+    input = fracture.i
+    issues = '#34582'
+    design = 'ADComputeLinearElasticPFFractureStress.md'
+    requirement = 'The system shall include displacement and damage derivatives for the stress spectral energy split.'
+    cli_args = 'Materials/stress/decomposition_type=stress_spectral'
+  []
+  [ad_fracture_strain_vol_dev]
+    type = PetscJacobianTester
+    input = fracture.i
+    issues = '#34582'
+    design = 'ADComputeLinearElasticPFFractureStress.md'
+    requirement = 'The system shall include displacement and damage derivatives for the strain vol dev energy split.'
+    cli_args = 'Materials/stress/decomposition_type=strain_vol_dev'
+  []
+  [ad_cracked]
+    type = PetscJacobianTester
+    input = cracked.i
+    issues = '#34582'
+    design = 'ADComputeCrackedStress.md'
+    requirement = 'The system shall differentiate the tensile stress projection and fracture driving force with respect to the damage and displacement fields.'
+  []
+  [ad_thermal_integral]
+    type = PetscJacobianTester
+    input = thermal_integral.i
+    issues = '#34582'
+    design = 'ADThermalFractureIntegral.md ADComputeVariableEigenstrain.md'
+    requirement = 'The system shall propagate the temperature dependence of a named eigenstrain derivative into the assembled residual.'
+  []
+  [ad_chemical_potential]
+    type = PetscJacobianTester
+    input = chemical_potential.i
+    issues = '#34582'
+    design = 'ADStressBasedChemicalPotential.md'
+    requirement = 'The system shall differentiate a stress-based chemical potential with a variable direction tensor and concentration prefactor.'
+  []
 []
