@@ -73,20 +73,16 @@ ADComputeMultipleInelasticStress::ADComputeMultipleInelasticStress(
     _inelastic_strain(declareADProperty<RankTwoTensor>(_base_name + "combined_inelastic_strain")),
     _inelastic_strain_old(
         getMaterialPropertyOld<RankTwoTensor>(_base_name + "combined_inelastic_strain")),
-    _num_models(getParam<std::vector<MaterialName>>("inelastic_models").size()),
-    _inelastic_weights(isParamValid("combined_inelastic_strain_weights")
-                           ? getParam<std::vector<Real>>("combined_inelastic_strain_weights")
-                           : std::vector<Real>(_num_models, true)),
     _cycle_models(getParam<bool>("cycle_models")),
     _material_timestep_limit(declareProperty<Real>(_base_name + "material_timestep_limit")),
     _is_elasticity_tensor_guaranteed_isotropic(false)
 {
-  if (_inelastic_weights.size() != _num_models)
-    paramError("combined_inelastic_strain_weights",
-               "must contain the same number of entries as inelastic_models ",
-               _inelastic_weights.size(),
-               " vs. ",
-               _num_models);
+}
+
+std::vector<MaterialName>
+ADComputeMultipleInelasticStress::getInelasticModelNames()
+{
+  return getParam<std::vector<MaterialName>>("inelastic_models");
 }
 
 void
@@ -111,7 +107,17 @@ ADComputeMultipleInelasticStress::initialSetup()
   _is_elasticity_tensor_guaranteed_isotropic =
       this->hasGuaranteedMaterialProperty(_elasticity_tensor_name, Guarantee::ISOTROPIC);
 
-  std::vector<MaterialName> models = getParam<std::vector<MaterialName>>("inelastic_models");
+  const auto models = getInelasticModelNames();
+  _num_models = models.size();
+  _inelastic_weights = isParamValid("combined_inelastic_strain_weights")
+                           ? getParam<std::vector<Real>>("combined_inelastic_strain_weights")
+                           : std::vector<Real>(_num_models, 1.0);
+  if (_inelastic_weights.size() != _num_models)
+    paramError("combined_inelastic_strain_weights",
+               "must contain the same number of entries as inelastic_models ",
+               _inelastic_weights.size(),
+               " vs. ",
+               _num_models);
 
   for (unsigned int i = 0; i < _num_models; ++i)
   {

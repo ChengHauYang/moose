@@ -15,17 +15,26 @@
  * This user object classs
  * Computes linear hardening
  */
-class HEVPLinearHardening : public HEVPStrengthUOBase
+template <bool is_ad>
+class HEVPLinearHardeningTempl : public HEVPStrengthUOBaseTempl<is_ad>
 {
+  using Base = HEVPStrengthUOBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  HEVPLinearHardening(const InputParameters & parameters);
+  HEVPLinearHardeningTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real &) const;
-  virtual bool computeDerivative(unsigned int, const std::string &, Real &) const;
+  bool computeValue(unsigned int, GenericReal<is_ad> &) const override;
+  bool computeDerivative(unsigned int, const std::string &, GenericReal<is_ad> &) const override;
 
 protected:
   Real _sig0;
   Real _slope;
+
+  using Base::_intvar;
+  using Base::_intvar_prop_name;
 };
+
+using HEVPLinearHardening = HEVPLinearHardeningTempl<false>;
+using ADHEVPLinearHardening = HEVPLinearHardeningTempl<true>;

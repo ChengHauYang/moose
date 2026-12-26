@@ -16,17 +16,21 @@
  * This user object is a pure virtual base classs
  * Derived classes computes internal variable rate and derivatives
  */
-class HEVPInternalVarRateUOBase : public DiscreteElementUserObject
+template <bool is_ad>
+class HEVPInternalVarRateUOBaseTempl : public DiscreteElementUserObject
 {
 public:
   static InputParameters validParams();
 
-  HEVPInternalVarRateUOBase(const InputParameters & parameters);
+  HEVPInternalVarRateUOBaseTempl(const InputParameters & parameters);
 
-  virtual bool computeValue(unsigned int, Real &) const = 0;
-  virtual bool computeDerivative(unsigned int, const std::string &, Real &) const = 0;
+  virtual bool computeValue(unsigned int, GenericReal<is_ad> &) const = 0;
+  virtual bool computeDerivative(unsigned int, const std::string &, GenericReal<is_ad> &) const = 0;
 
 protected:
   std::string _flow_rate_prop_name;
-  const MaterialProperty<Real> & _flow_rate;
+  const GenericMaterialProperty<Real, is_ad> & _flow_rate;
 };
+
+using HEVPInternalVarRateUOBase = HEVPInternalVarRateUOBaseTempl<false>;
+using ADHEVPInternalVarRateUOBase = HEVPInternalVarRateUOBaseTempl<true>;

@@ -25,24 +25,31 @@
  * Petrinic's Introduction to Computational Plasticity (2004) Oxford University
  * Press, pg. 162 - 163.
  */
-class HyperbolicViscoplasticityStressUpdate : public RadialReturnStressUpdate
+template <bool is_ad>
+class HyperbolicViscoplasticityStressUpdateTempl : public RadialReturnStressUpdateTempl<is_ad>
 {
+  using Base = RadialReturnStressUpdateTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  HyperbolicViscoplasticityStressUpdate(const InputParameters & parameters);
+  HyperbolicViscoplasticityStressUpdateTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties() override;
   virtual void propagateQpStatefulProperties() override;
 
-  virtual void computeStressInitialize(const Real & effective_trial_stress,
-                                       const RankFourTensor & elasticity_tensor) override;
-  virtual Real computeResidual(const Real & effective_trial_stress, const Real & scalar) override;
-  virtual Real computeDerivative(const Real & effective_trial_stress, const Real & scalar) override;
-  virtual void iterationFinalize(const Real & scalar) override;
-  virtual void computeStressFinalize(const RankTwoTensor & plasticStrainIncrement) override;
-  virtual Real computeHardeningValue(Real scalar);
+  virtual void
+  computeStressInitialize(const GenericReal<is_ad> & effective_trial_stress,
+                          const GenericRankFourTensor<is_ad> & elasticity_tensor) override;
+  virtual GenericReal<is_ad> computeResidual(const GenericReal<is_ad> & effective_trial_stress,
+                                             const GenericReal<is_ad> & scalar) override;
+  virtual GenericReal<is_ad> computeDerivative(const GenericReal<is_ad> & effective_trial_stress,
+                                               const GenericReal<is_ad> & scalar) override;
+  virtual void iterationFinalize(const GenericReal<is_ad> & scalar) override;
+  virtual void
+  computeStressFinalize(const GenericRankTwoTensor<is_ad> & plasticStrainIncrement) override;
+  virtual GenericReal<is_ad> computeHardeningValue(GenericReal<is_ad> scalar);
 
   /// a string to prepend to the plastic strain Material Property name
   const std::string _plastic_prepend;
@@ -58,19 +65,27 @@ protected:
   ///@}
 
   /// Elastic properties
-  Real _yield_condition;
+  GenericReal<is_ad> _yield_condition;
 
   ///@{ Viscoplasticity terms corresponding to Dunne and Petrinic eqn 5.64
-  Real _xphir;
-  Real _xphidp;
+  GenericReal<is_ad> _xphir;
+  GenericReal<is_ad> _xphidp;
   ///@}
 
-  MaterialProperty<Real> & _hardening_variable;
+  GenericMaterialProperty<Real, is_ad> & _hardening_variable;
   const MaterialProperty<Real> & _hardening_variable_old;
 
   /// plastic strain of this model
-  MaterialProperty<RankTwoTensor> & _plastic_strain;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _plastic_strain;
 
   /// old value of plastic strain
   const MaterialProperty<RankTwoTensor> & _plastic_strain_old;
+
+  using Base::_base_name;
+  using Base::_dt;
+  using Base::_qp;
+  using Base::_three_shear_modulus;
 };
+
+using HyperbolicViscoplasticityStressUpdate = HyperbolicViscoplasticityStressUpdateTempl<false>;
+using ADHyperbolicViscoplasticityStressUpdate = HyperbolicViscoplasticityStressUpdateTempl<true>;

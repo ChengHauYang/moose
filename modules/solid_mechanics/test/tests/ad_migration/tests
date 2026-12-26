@@ -422,4 +422,126 @@
     ratio_tol = 1e-6
     difference_tol = 1e-4
   []
+  [ad_creep_plasticity]
+    type = PetscJacobianTester
+    input = creep_plasticity.i
+    issues = '#34582'
+    design = 'ADComputeCreepPlasticityStress.md'
+    requirement = 'The system shall differentiate the simultaneous local solve for power law creep and isotropic plasticity.'
+  []
+  [ad_hevp]
+    type = PetscJacobianTester
+    input = hevp.i
+    issues = '#34582'
+    design = 'ADFiniteStrainHyperElasticViscoPlastic.md'
+    requirement = 'The system shall differentiate the flow rate, equivalent plastic strain and hardening during the finite strain viscoplastic update.'
+  []
+  [ad_hevp_linear]
+    type = PetscJacobianTester
+    input = hevp_linear.i
+    issues = '#34582'
+    design = 'ADHEVPLinearHardening.md ADFiniteStrainHyperElasticViscoPlastic.md'
+    requirement = 'The system shall include linear hardening in the displacement Jacobian of a finite-strain viscoplastic solid.'
+  []
+  [ad_hevp_damage]
+    type = PetscJacobianTester
+    input = hevp_damage.i
+    issues = '#34582'
+    design = 'ADHyperElasticPhaseFieldIsoDamage.md'
+    requirement = 'The system shall propagate damage and deformation derivatives through the viscoplastic update and fracture driving force.'
+  []
+  [ad_hyperbolic_flow]
+    type = PetscJacobianTester
+    input = viscoplastic.i
+    issues = '#34582'
+    design = 'source/materials/ADHyperbolicViscoplasticityStressUpdate.md'
+    requirement = 'The system shall differentiate the active hyperbolic viscoplastic flow and hardening update in the displacement residual.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [ad_capped_dp]
+    type = PetscJacobianTester
+    input = capped.i
+    issues = '#34582'
+    design = 'source/materials/ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall propagate the consistent tangent on the active Drucker-Prager surface to both displacement equations.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [ad_finite_plastic]
+    type = PetscJacobianTester
+    input = finite_plastic.i
+    issues = '#34582'
+    design = 'source/materials/ADFiniteStrainPlasticMaterial.md'
+    requirement = 'The system shall propagate derivatives through the associative J2 return map after the yield criterion is exceeded.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [ad_return_tensile]
+    type = PetscJacobianTester
+    input = capped.i
+    issues = '#34582'
+    design = 'source/materials/ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall propagate the active maximum tensile surface tangent into the displacement equations.'
+    cli_args = "Materials/inactive='viscoplasticity capped mohr' Materials/return_map/model=tensile"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [ad_return_mohr]
+    type = PetscJacobianTester
+    input = capped.i
+    issues = '#34582'
+    design = 'source/materials/ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall propagate the active capped Mohr-Coulomb surface tangent into the displacement equations.'
+    cli_args = "Materials/inactive='viscoplasticity capped tensile' Materials/return_map/model=mohr"
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
+  [ad_cosserat_weak]
+    type = PetscJacobianTester
+    input = cosserat_plastic.i
+    issues = '#34582'
+    design = 'ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall propagate the weak plane tangent into Cosserat force and moment balance.'
+  []
+  [ad_cosserat_mohr]
+    type = PetscJacobianTester
+    input = cosserat_plastic.i
+    issues = '#34582'
+    design = 'ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall propagate the Mohr-Coulomb tangent into Cosserat force and moment balance.'
+    cli_args = "Materials/inactive='strain stress elasticity_tensor weak capped' Materials/return_map/model=mohr"
+  []
+  [ad_cosserat_capped]
+    type = PetscJacobianTester
+    input = cosserat_plastic.i
+    issues = '#34582'
+    design = 'ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall propagate the Drucker-Prager tangent into Cosserat force and moment balance.'
+    cli_args = "Materials/inactive='strain stress elasticity_tensor weak mohr' Materials/return_map/model=capped"
+  []
+  [ad_weak_plane]
+    type = PetscJacobianTester
+    input = weak_plane.i
+    issues = '#34582'
+    design = 'ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall differentiate tensile return on a weak plane.'
+  []
+  [ad_inclined_plane]
+    type = PetscJacobianTester
+    input = weak_plane.i
+    issues = '#34582'
+    design = 'ADMultiParameterPlasticityStressUpdate.md'
+    requirement = 'The system shall differentiate shear return on an inclined weak plane.'
+    cli_args = "Materials/weak/type=CappedWeakInclinedPlaneStressUpdate Materials/weak/normal_vector='0.70710678118655 0 0.70710678118655'"
+  []
+  [ad_multi_surface]
+    type = PetscJacobianTester
+    input = multi_surface.i
+    issues = '#34582'
+    design = 'source/materials/ADStressFromTangent.md'
+    requirement = 'The system shall differentiate the displacement residual using the consistent tangent of a multi-surface tensile return map.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
 []

@@ -10,32 +10,49 @@
 #include "HEVPEqvPlasticStrain.h"
 
 registerMooseObject("SolidMechanicsApp", HEVPEqvPlasticStrain);
+registerMooseObject("SolidMechanicsApp", ADHEVPEqvPlasticStrain);
 
+template <bool is_ad>
 InputParameters
-HEVPEqvPlasticStrain::validParams()
+HEVPEqvPlasticStrainTempl<is_ad>::validParams()
 {
-  InputParameters params = HEVPInternalVarUOBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("User Object to integrate equivalent plastic strain");
   return params;
 }
 
-HEVPEqvPlasticStrain::HEVPEqvPlasticStrain(const InputParameters & parameters)
-  : HEVPInternalVarUOBase(parameters)
+template <bool is_ad>
+HEVPEqvPlasticStrainTempl<is_ad>::HEVPEqvPlasticStrainTempl(const InputParameters & parameters)
+  : Base(parameters)
 {
 }
 
+template <bool is_ad>
 bool
-HEVPEqvPlasticStrain::computeValue(unsigned int qp, Real dt, Real & val) const
+HEVPEqvPlasticStrainTempl<is_ad>::computeValue(unsigned int qp,
+                                               Real dt,
+                                               GenericReal<is_ad> & val) const
 {
-  val = _this_old[qp] + _intvar_rate[qp] * dt;
+  return computeSubstepValue(qp, dt, _this_old[qp], val);
+}
+
+template <bool is_ad>
+bool
+HEVPEqvPlasticStrainTempl<is_ad>::computeSubstepValue(unsigned int qp,
+                                                      Real dt,
+                                                      const GenericReal<is_ad> & previous,
+                                                      GenericReal<is_ad> & val) const
+{
+  val = previous + _intvar_rate[qp] * dt;
   return true;
 }
 
+template <bool is_ad>
 bool
-HEVPEqvPlasticStrain::computeDerivative(unsigned int /*qp*/,
-                                        Real dt,
-                                        const std::string & coupled_var_name,
-                                        Real & val) const
+HEVPEqvPlasticStrainTempl<is_ad>::computeDerivative(unsigned int /*qp*/,
+                                                    Real dt,
+                                                    const std::string & coupled_var_name,
+                                                    GenericReal<is_ad> & val) const
 {
   val = 0;
 
@@ -44,3 +61,6 @@ HEVPEqvPlasticStrain::computeDerivative(unsigned int /*qp*/,
 
   return true;
 }
+
+template class HEVPEqvPlasticStrainTempl<false>;
+template class HEVPEqvPlasticStrainTempl<true>;

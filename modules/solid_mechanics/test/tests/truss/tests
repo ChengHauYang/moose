@@ -183,4 +183,13 @@
                   " constant and hardening function are provided."
 
   []
+  [ad_truss_plastic]
+    type = PetscJacobianTester
+    input = ad_truss_plastic.i
+    issues = '#34582'
+    design = 'source/materials/ADPlasticTruss.md'
+    requirement = 'The system shall differentiate the truss force after yielding with respect to nodal displacement, cross section and Young modulus.'
+    ratio_tol = 1e-6
+    difference_tol = 1e-4
+  []
 []

@@ -9,8 +9,9 @@
 
 #include "HEVPFlowRateUOBase.h"
 
+template <bool is_ad>
 InputParameters
-HEVPFlowRateUOBase::validParams()
+HEVPFlowRateUOBaseTempl<is_ad>::validParams()
 {
   InputParameters params = DiscreteElementUserObject::validParams();
   params.addParam<std::string>(
@@ -22,13 +23,19 @@ HEVPFlowRateUOBase::validParams()
   return params;
 }
 
-HEVPFlowRateUOBase::HEVPFlowRateUOBase(const InputParameters & parameters)
+template <bool is_ad>
+HEVPFlowRateUOBaseTempl<is_ad>::HEVPFlowRateUOBaseTempl(const InputParameters & parameters)
   : DiscreteElementUserObject(parameters),
-    _strength_prop_name(getParam<std::string>("strength_prop_name")),
-    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
-    _strength(getMaterialPropertyByName<Real>(_strength_prop_name)),
+    _strength_prop_name(this->template getParam<std::string>("strength_prop_name")),
+    _base_name(this->isParamValid("base_name")
+                   ? this->template getParam<std::string>("base_name") + "_"
+                   : ""),
+    _strength(this->template getGenericMaterialPropertyByName<Real, is_ad>(_strength_prop_name)),
     _pk2_prop_name(_base_name + "pk2"),
-    _pk2(getMaterialPropertyByName<RankTwoTensor>(_pk2_prop_name)),
-    _ce(getMaterialPropertyByName<RankTwoTensor>(_base_name + "ce"))
+    _pk2(this->template getGenericMaterialPropertyByName<RankTwoTensor, is_ad>(_pk2_prop_name)),
+    _ce(this->template getGenericMaterialPropertyByName<RankTwoTensor, is_ad>(_base_name + "ce"))
 {
 }
+
+template class HEVPFlowRateUOBaseTempl<false>;
+template class HEVPFlowRateUOBaseTempl<true>;

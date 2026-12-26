@@ -40,6 +40,9 @@ public:
   virtual void initialSetup() override;
 
 protected:
+  /// Names of the constitutive updates to run, in order.
+  virtual std::vector<MaterialName> getInelasticModelNames();
+
   virtual void initQpStatefulProperties() override;
 
   virtual void computeQpStress() override;
@@ -116,10 +119,10 @@ protected:
   const MaterialProperty<RankTwoTensor> & _inelastic_strain_old;
 
   /// number of plastic models
-  const unsigned _num_models;
+  unsigned _num_models = 0;
 
   /// _inelastic_strain = sum_i (_inelastic_weights_i * inelastic_strain_from_model_i)
-  const std::vector<Real> _inelastic_weights;
+  std::vector<Real> _inelastic_weights;
 
   /// whether to cycle through the models, using only one model per timestep
   const bool _cycle_models;

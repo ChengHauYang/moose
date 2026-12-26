@@ -9,8 +9,9 @@
 
 #include "HEVPStrengthUOBase.h"
 
+template <bool is_ad>
 InputParameters
-HEVPStrengthUOBase::validParams()
+HEVPStrengthUOBaseTempl<is_ad>::validParams()
 {
   InputParameters params = DiscreteElementUserObject::validParams();
   params.addParam<std::string>("intvar_prop_name",
@@ -21,9 +22,13 @@ HEVPStrengthUOBase::validParams()
   return params;
 }
 
-HEVPStrengthUOBase::HEVPStrengthUOBase(const InputParameters & parameters)
+template <bool is_ad>
+HEVPStrengthUOBaseTempl<is_ad>::HEVPStrengthUOBaseTempl(const InputParameters & parameters)
   : DiscreteElementUserObject(parameters),
-    _intvar_prop_name(getParam<std::string>("intvar_prop_name")),
-    _intvar(getMaterialPropertyByName<Real>(_intvar_prop_name))
+    _intvar_prop_name(this->template getParam<std::string>("intvar_prop_name")),
+    _intvar(this->template getGenericMaterialPropertyByName<Real, is_ad>(_intvar_prop_name))
 {
 }
+
+template class HEVPStrengthUOBaseTempl<false>;
+template class HEVPStrengthUOBaseTempl<true>;

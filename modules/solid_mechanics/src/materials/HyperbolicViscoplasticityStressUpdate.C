@@ -13,11 +13,13 @@
 #include "ElasticityTensorTools.h"
 
 registerMooseObject("SolidMechanicsApp", HyperbolicViscoplasticityStressUpdate);
+registerMooseObject("SolidMechanicsApp", ADHyperbolicViscoplasticityStressUpdate);
 
+template <bool is_ad>
 InputParameters
-HyperbolicViscoplasticityStressUpdate::validParams()
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::validParams()
 {
-  InputParameters params = RadialReturnStressUpdate::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("This class uses the discrete material for a hyperbolic sine "
                              "viscoplasticity model in which the effective plastic strain is "
                              "solved for using a creep approach.");
@@ -42,46 +44,51 @@ HyperbolicViscoplasticityStressUpdate::validParams()
   return params;
 }
 
-HyperbolicViscoplasticityStressUpdate::HyperbolicViscoplasticityStressUpdate(
+template <bool is_ad>
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::HyperbolicViscoplasticityStressUpdateTempl(
     const InputParameters & parameters)
-  : RadialReturnStressUpdate(parameters),
-    _plastic_prepend(getParam<std::string>("plastic_prepend")),
+  : Base(parameters),
+    _plastic_prepend(this->template getParam<std::string>("plastic_prepend")),
     _yield_stress(parameters.get<Real>("yield_stress")),
     _hardening_constant(parameters.get<Real>("hardening_constant")),
     _c_alpha(parameters.get<Real>("c_alpha")),
     _c_beta(parameters.get<Real>("c_beta")),
     _yield_condition(-1.0), // set to a non-physical value to catch uninitalized yield condition
-    _hardening_variable(declareProperty<Real>("hardening_variable")),
-    _hardening_variable_old(getMaterialPropertyOld<Real>("hardening_variable")),
+    _hardening_variable(this->template declareGenericProperty<Real, is_ad>("hardening_variable")),
+    _hardening_variable_old(this->template getMaterialPropertyOld<Real>("hardening_variable")),
 
-    _plastic_strain(
-        declareProperty<RankTwoTensor>(_base_name + _plastic_prepend + "plastic_strain")),
-    _plastic_strain_old(
-        getMaterialPropertyOld<RankTwoTensor>(_base_name + _plastic_prepend + "plastic_strain"))
+    _plastic_strain(this->template declareGenericProperty<RankTwoTensor, is_ad>(
+        _base_name + _plastic_prepend + "plastic_strain")),
+    _plastic_strain_old(this->template getMaterialPropertyOld<RankTwoTensor>(
+        _base_name + _plastic_prepend + "plastic_strain"))
 {
 }
 
+template <bool is_ad>
 void
-HyperbolicViscoplasticityStressUpdate::initQpStatefulProperties()
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::initQpStatefulProperties()
 {
   _hardening_variable[_qp] = 0.0;
   _plastic_strain[_qp].zero();
 }
 
+template <bool is_ad>
 void
-HyperbolicViscoplasticityStressUpdate::propagateQpStatefulProperties()
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::propagateQpStatefulProperties()
 {
   _hardening_variable[_qp] = _hardening_variable_old[_qp];
   _plastic_strain[_qp] = _plastic_strain_old[_qp];
 
-  propagateQpStatefulPropertiesRadialReturn();
+  this->propagateQpStatefulPropertiesRadialReturn();
 }
 
+template <bool is_ad>
 void
-HyperbolicViscoplasticityStressUpdate::computeStressInitialize(
-    const Real & effective_trial_stress, const RankFourTensor & elasticity_tensor)
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::computeStressInitialize(
+    const GenericReal<is_ad> & effective_trial_stress,
+    const GenericRankFourTensor<is_ad> & elasticity_tensor)
 {
-  RadialReturnStressUpdate::computeStressInitialize(effective_trial_stress, elasticity_tensor);
+  Base::computeStressInitialize(effective_trial_stress, elasticity_tensor);
 
   _yield_condition = effective_trial_stress - _hardening_variable_old[_qp] - _yield_stress;
 
@@ -89,55 +96,66 @@ HyperbolicViscoplasticityStressUpdate::computeStressInitialize(
   _plastic_strain[_qp] = _plastic_strain_old[_qp];
 }
 
-Real
-HyperbolicViscoplasticityStressUpdate::computeResidual(const Real & effective_trial_stress,
-                                                       const Real & scalar)
+template <bool is_ad>
+GenericReal<is_ad>
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::computeResidual(
+    const GenericReal<is_ad> & effective_trial_stress, const GenericReal<is_ad> & scalar)
 {
-  Real residual = 0.0;
+  using std::cosh, std::sinh;
+  GenericReal<is_ad> residual = 0.0;
 
   mooseAssert(_yield_condition != -1.0,
               "the yield stress was not updated by computeStressInitialize");
 
   if (_yield_condition > 0.0)
   {
-    const Real xflow = _c_beta * (effective_trial_stress - (_three_shear_modulus * scalar) -
-                                  computeHardeningValue(scalar) - _yield_stress);
-    const Real xphi = _c_alpha * std::sinh(xflow);
+    const GenericReal<is_ad> xflow =
+        _c_beta * (effective_trial_stress - (_three_shear_modulus * scalar) -
+                   computeHardeningValue(scalar) - _yield_stress);
+    const GenericReal<is_ad> xphi = _c_alpha * sinh(xflow);
 
-    _xphidp = -_three_shear_modulus * _c_alpha * _c_beta * std::cosh(xflow);
-    _xphir = -_c_alpha * _c_beta * std::cosh(xflow);
+    _xphidp = -_three_shear_modulus * _c_alpha * _c_beta * cosh(xflow);
+    _xphir = -_c_alpha * _c_beta * cosh(xflow);
     residual = xphi * _dt - scalar;
   }
   return residual;
 }
 
-Real
-HyperbolicViscoplasticityStressUpdate::computeDerivative(const Real & /*effective_trial_stress*/,
-                                                         const Real & /*scalar*/)
+template <bool is_ad>
+GenericReal<is_ad>
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::computeDerivative(
+    const GenericReal<is_ad> & /*effective_trial_stress*/, const GenericReal<is_ad> & /*scalar*/)
 {
-  Real derivative = 1.0;
+  GenericReal<is_ad> derivative = 1.0;
   if (_yield_condition > 0.0)
     derivative = _xphidp * _dt + _hardening_constant * _xphir * _dt - 1.0;
 
   return derivative;
 }
 
+template <bool is_ad>
 void
-HyperbolicViscoplasticityStressUpdate::iterationFinalize(const Real & scalar)
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::iterationFinalize(
+    const GenericReal<is_ad> & scalar)
 {
   if (_yield_condition > 0.0)
     _hardening_variable[_qp] = computeHardeningValue(scalar);
 }
 
-Real
-HyperbolicViscoplasticityStressUpdate::computeHardeningValue(Real scalar)
+template <bool is_ad>
+GenericReal<is_ad>
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::computeHardeningValue(GenericReal<is_ad> scalar)
 {
   return _hardening_variable_old[_qp] + (_hardening_constant * scalar);
 }
 
+template <bool is_ad>
 void
-HyperbolicViscoplasticityStressUpdate::computeStressFinalize(
-    const RankTwoTensor & plasticStrainIncrement)
+HyperbolicViscoplasticityStressUpdateTempl<is_ad>::computeStressFinalize(
+    const GenericRankTwoTensor<is_ad> & plasticStrainIncrement)
 {
   _plastic_strain[_qp] += plasticStrainIncrement;
 }
+
+template class HyperbolicViscoplasticityStressUpdateTempl<false>;
+template class HyperbolicViscoplasticityStressUpdateTempl<true>;

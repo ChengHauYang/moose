@@ -11,11 +11,13 @@
 #include "libmesh/utility.h"
 
 registerMooseObject("SolidMechanicsApp", FiniteStrainPlasticMaterial);
+registerMooseObject("SolidMechanicsApp", ADFiniteStrainPlasticMaterial);
 
+template <bool is_ad>
 InputParameters
-FiniteStrainPlasticMaterial::validParams()
+FiniteStrainPlasticMaterialTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeStressBase::validParams();
+  InputParameters params = Base::validParams();
 
   params.addRequiredParam<std::vector<Real>>(
       "yield_stress",
@@ -29,36 +31,50 @@ FiniteStrainPlasticMaterial::validParams()
   return params;
 }
 
-FiniteStrainPlasticMaterial::FiniteStrainPlasticMaterial(const InputParameters & parameters)
-  : ComputeStressBase(parameters),
-    _yield_stress_vector(getParam<std::vector<Real>>("yield_stress")), // Read from input file
-    _plastic_strain(declareProperty<RankTwoTensor>(_base_name + "plastic_strain")),
-    _plastic_strain_old(getMaterialPropertyOld<RankTwoTensor>(_base_name + "plastic_strain")),
-    _eqv_plastic_strain(declareProperty<Real>(_base_name + "eqv_plastic_strain")),
-    _eqv_plastic_strain_old(getMaterialPropertyOld<Real>(_base_name + "eqv_plastic_strain")),
-    _stress_old(getMaterialPropertyOld<RankTwoTensor>(_base_name + "stress")),
-    _strain_increment(getMaterialProperty<RankTwoTensor>(_base_name + "strain_increment")),
-    _rotation_increment(getMaterialProperty<RankTwoTensor>(_base_name + "rotation_increment")),
+template <bool is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::FiniteStrainPlasticMaterialTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _yield_stress_vector(
+        this->template getParam<std::vector<Real>>("yield_stress")), // Read from input file
+    _plastic_strain(
+        this->template declareGenericProperty<RankTwoTensor, is_ad>(_base_name + "plastic_strain")),
+    _plastic_strain_old(
+        this->template getMaterialPropertyOld<RankTwoTensor>(_base_name + "plastic_strain")),
+    _eqv_plastic_strain(
+        this->template declareGenericProperty<Real, is_ad>(_base_name + "eqv_plastic_strain")),
+    _eqv_plastic_strain_old(
+        this->template getMaterialPropertyOld<Real>(_base_name + "eqv_plastic_strain")),
+    _stress_old(this->template getMaterialPropertyOld<RankTwoTensor>(_base_name + "stress")),
+    _strain_increment(this->template getGenericMaterialProperty<RankTwoTensor, is_ad>(
+        _base_name + "strain_increment")),
+    _rotation_increment(this->template getGenericMaterialProperty<RankTwoTensor, is_ad>(
+        _base_name + "rotation_increment")),
     _elasticity_tensor_name(_base_name + "elasticity_tensor"),
-    _elasticity_tensor(getMaterialPropertyByName<RankFourTensor>(_elasticity_tensor_name)),
-    _rtol(getParam<Real>("rtol")),
-    _ftol(getParam<Real>("ftol")),
-    _eptol(getParam<Real>("eptol")),
-    _deltaOuter(RankTwoTensor::Identity().times<i_, j_, k_, l_>(RankTwoTensor::Identity())),
-    _deltaMixed(RankTwoTensor::Identity().times<i_, k_, j_, l_>(RankTwoTensor::Identity()))
+    _elasticity_tensor(this->template getGenericMaterialPropertyByName<RankFourTensor, is_ad>(
+        _elasticity_tensor_name)),
+    _rtol(this->template getParam<Real>("rtol")),
+    _ftol(this->template getParam<Real>("ftol")),
+    _eptol(this->template getParam<Real>("eptol")),
+    _deltaOuter(GenericRankTwoTensor<is_ad>::Identity().template times<i_, j_, k_, l_>(
+        GenericRankTwoTensor<is_ad>::Identity())),
+    _deltaMixed(GenericRankTwoTensor<is_ad>::Identity().template times<i_, k_, j_, l_>(
+        GenericRankTwoTensor<is_ad>::Identity()))
 {
 }
 
+template <bool is_ad>
 void
-FiniteStrainPlasticMaterial::initQpStatefulProperties()
+FiniteStrainPlasticMaterialTempl<is_ad>::initQpStatefulProperties()
 {
-  ComputeStressBase::initQpStatefulProperties();
+  Base::initQpStatefulProperties();
   _plastic_strain[_qp].zero();
   _eqv_plastic_strain[_qp] = 0.0;
 }
 
+template <bool is_ad>
 void
-FiniteStrainPlasticMaterial::computeQpStress()
+FiniteStrainPlasticMaterialTempl<is_ad>::computeQpStress()
 {
 
   // perform the return-mapping algorithm
@@ -81,7 +97,8 @@ FiniteStrainPlasticMaterial::computeQpStress()
   // Calculate the elastic strain_increment
   _elastic_strain[_qp] = _mechanical_strain[_qp] - _plastic_strain[_qp];
 
-  _Jacobian_mult[_qp] = _elasticity_tensor[_qp];
+  if constexpr (!is_ad)
+    this->_Jacobian_mult[_qp] = _elasticity_tensor[_qp];
 }
 
 /**
@@ -145,69 +162,71 @@ FiniteStrainPlasticMaterial::computeQpStress()
  *     using (2), we obtain eqvpstrain_dot = flow_incr, and this yields
  *     internalPotential = -1 in the "rep" equation.
  */
+template <bool is_ad>
 void
-FiniteStrainPlasticMaterial::returnMap(const RankTwoTensor & sig_old,
-                                       const Real eqvpstrain_old,
-                                       const RankTwoTensor & plastic_strain_old,
-                                       const RankTwoTensor & delta_d,
-                                       const RankFourTensor & E_ijkl,
-                                       RankTwoTensor & sig,
-                                       Real & eqvpstrain,
-                                       RankTwoTensor & plastic_strain)
+FiniteStrainPlasticMaterialTempl<is_ad>::returnMap(const RankTwoTensor & sig_old,
+                                                   const Real eqvpstrain_old,
+                                                   const RankTwoTensor & plastic_strain_old,
+                                                   const GenericRankTwoTensor<is_ad> & delta_d,
+                                                   const GenericRankFourTensor<is_ad> & E_ijkl,
+                                                   GenericRankTwoTensor<is_ad> & sig,
+                                                   GenericReal<is_ad> & eqvpstrain,
+                                                   GenericRankTwoTensor<is_ad> & plastic_strain)
 {
+  using std::abs;
   // the yield function, must be non-positive
   // Newton-Raphson sets this to zero if trial stress enters inadmissible region
-  Real f;
+  GenericReal<is_ad> f;
 
   // the consistency parameter, must be non-negative
   // change in plastic strain in this timestep = flow_incr*flow_potential
-  Real flow_incr = 0.0;
+  GenericReal<is_ad> flow_incr = 0.0;
 
   // direction of flow defined by the potential
-  RankTwoTensor flow_dirn;
+  GenericRankTwoTensor<is_ad> flow_dirn;
 
   // Newton-Raphson sets this zero
   // resid_ij = flow_incr*flow_dirn_ij - (plastic_strain - plastic_strain_old)
-  RankTwoTensor resid;
+  GenericRankTwoTensor<is_ad> resid;
 
   // Newton-Raphson sets this zero
   // rep = -flow_incr*internalPotential - (eqvpstrain - eqvpstrain_old)
-  Real rep;
+  GenericReal<is_ad> rep;
 
   // change in the stress (sig) in a Newton-Raphson iteration
-  RankTwoTensor ddsig;
+  GenericRankTwoTensor<is_ad> ddsig;
 
   // change in the consistency parameter in a Newton-Raphson iteration
-  Real dflow_incr = 0.0;
+  GenericReal<is_ad> dflow_incr = 0.0;
 
   // change in equivalent plastic strain in one Newton-Raphson iteration
-  Real deqvpstrain = 0.0;
+  GenericReal<is_ad> deqvpstrain = 0.0;
 
   // convenience variable that holds the change in plastic strain incurred during the return
   // delta_dp = plastic_strain - plastic_strain_old
   // delta_dp = E^{-1}*(trial_stress - sig), where trial_stress = E*(strain - plastic_strain_old)
-  RankTwoTensor delta_dp;
+  GenericRankTwoTensor<is_ad> delta_dp;
 
   // d(yieldFunction)/d(stress)
-  RankTwoTensor df_dsig;
+  GenericRankTwoTensor<is_ad> df_dsig;
 
   // d(resid_ij)/d(sigma_kl)
-  RankFourTensor dr_dsig;
+  GenericRankFourTensor<is_ad> dr_dsig;
 
   // dr_dsig_inv_ijkl*dr_dsig_klmn = 0.5*(de_ij de_jn + de_ij + de_jm), where de_ij = 1 if i=j, but
   // zero otherwise
-  RankFourTensor dr_dsig_inv;
+  GenericRankFourTensor<is_ad> dr_dsig_inv;
 
   // d(yieldFunction)/d(eqvpstrain)
-  Real fq;
+  GenericReal<is_ad> fq;
 
   // yield stress at the start of this "time step" (ie, evaluated with
   // eqvpstrain_old).  It is held fixed during the Newton-Raphson return,
   // even if eqvpstrain != eqvpstrain_old.
-  Real yield_stress;
+  GenericReal<is_ad> yield_stress;
 
   // measures of whether the Newton-Raphson process has converged
-  Real err1, err2, err3;
+  GenericReal<is_ad> err1, err2, err3;
 
   // number of Newton-Raphson iterations performed
   unsigned int iter = 0;
@@ -241,8 +260,8 @@ FiniteStrainPlasticMaterial::returnMap(const RankTwoTensor & sig_old,
     rep = -eqvpstrain + eqvpstrain_old - flow_incr * internalPotential(); // Residual 3 rep=0
 
     err1 = resid.L2norm();
-    err2 = std::abs(f);
-    err3 = std::abs(rep);
+    err2 = abs(f);
+    err3 = abs(rep);
 
     while ((err1 > _rtol || err2 > _ftol || err3 > _eptol) &&
            iter < maxiter) // Stress update iteration (hardness fixed)
@@ -295,8 +314,8 @@ FiniteStrainPlasticMaterial::returnMap(const RankTwoTensor & sig_old,
       rep = -eqvpstrain + eqvpstrain_old - flow_incr * internalPotential();
 
       err1 = resid.L2norm();
-      err2 = std::abs(f);
-      err3 = std::abs(rep);
+      err2 = abs(f);
+      err3 = abs(rep);
     }
 
     if (iter >= maxiter)
@@ -306,57 +325,69 @@ FiniteStrainPlasticMaterial::returnMap(const RankTwoTensor & sig_old,
   }
 }
 
-Real
-FiniteStrainPlasticMaterial::yieldFunction(const RankTwoTensor & stress, const Real yield_stress)
+template <bool is_ad>
+GenericReal<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::yieldFunction(const GenericRankTwoTensor<is_ad> & stress,
+                                                       const GenericReal<is_ad> yield_stress)
 {
   return getSigEqv(stress) - yield_stress;
 }
 
-RankTwoTensor
-FiniteStrainPlasticMaterial::dyieldFunction_dstress(const RankTwoTensor & sig)
+template <bool is_ad>
+GenericRankTwoTensor<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::dyieldFunction_dstress(
+    const GenericRankTwoTensor<is_ad> & sig)
 {
-  RankTwoTensor deriv = sig.dsecondInvariant();
-  deriv *= std::sqrt(3.0 / sig.secondInvariant()) / 2.0;
+  using std::sqrt;
+  GenericRankTwoTensor<is_ad> deriv = sig.dsecondInvariant();
+  deriv *= sqrt(3.0 / sig.secondInvariant()) / 2.0;
   return deriv;
 }
 
-Real
-FiniteStrainPlasticMaterial::dyieldFunction_dinternal(const Real equivalent_plastic_strain)
+template <bool is_ad>
+GenericReal<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::dyieldFunction_dinternal(
+    const GenericReal<is_ad> equivalent_plastic_strain)
 {
   return -getdYieldStressdPlasticStrain(equivalent_plastic_strain);
 }
 
-RankTwoTensor
-FiniteStrainPlasticMaterial::flowPotential(const RankTwoTensor & sig)
+template <bool is_ad>
+GenericRankTwoTensor<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::flowPotential(const GenericRankTwoTensor<is_ad> & sig)
 {
   return dyieldFunction_dstress(sig); // this plasticity model assumes associative flow
 }
 
-Real
-FiniteStrainPlasticMaterial::internalPotential()
+template <bool is_ad>
+GenericReal<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::internalPotential()
 {
   return -1;
 }
 
-Real
-FiniteStrainPlasticMaterial::getSigEqv(const RankTwoTensor & stress)
+template <bool is_ad>
+GenericReal<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::getSigEqv(const GenericRankTwoTensor<is_ad> & stress)
 {
-  return std::sqrt(3 * stress.secondInvariant());
+  using std::sqrt;
+  return sqrt(3 * stress.secondInvariant());
 }
 
 // Jacobian for stress update algorithm
+template <bool is_ad>
 void
-FiniteStrainPlasticMaterial::getJac(const RankTwoTensor & sig,
-                                    const RankFourTensor & E_ijkl,
-                                    Real flow_incr,
-                                    RankFourTensor & dresid_dsig)
+FiniteStrainPlasticMaterialTempl<is_ad>::getJac(const GenericRankTwoTensor<is_ad> & sig,
+                                                const GenericRankFourTensor<is_ad> & E_ijkl,
+                                                GenericReal<is_ad> flow_incr,
+                                                GenericRankFourTensor<is_ad> & dresid_dsig)
 {
-  RankTwoTensor sig_dev, df_dsig, flow_dirn;
-  RankTwoTensor dfi_dft, dfi_dsig;
-  RankFourTensor dft_dsig, dfd_dft, dfd_dsig;
-  Real sig_eqv;
-  Real f1, f2, f3;
-  RankFourTensor temp;
+  GenericRankTwoTensor<is_ad> sig_dev, df_dsig, flow_dirn;
+  GenericRankTwoTensor<is_ad> dfi_dft, dfi_dsig;
+  GenericRankFourTensor<is_ad> dft_dsig, dfd_dft, dfd_dsig;
+  GenericReal<is_ad> sig_eqv;
+  GenericReal<is_ad> f1, f2, f3;
+  GenericRankFourTensor<is_ad> temp;
 
   sig_dev = sig.deviatoric();
   sig_eqv = getSigEqv(sig);
@@ -374,9 +405,11 @@ FiniteStrainPlasticMaterial::getJac(const RankTwoTensor & sig,
 }
 
 // Obtain yield stress for a given equivalent plastic strain (input)
-Real
-FiniteStrainPlasticMaterial::getYieldStress(const Real eqpe)
+template <bool is_ad>
+GenericReal<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::getYieldStress(const GenericReal<is_ad> eqpe)
 {
+  using std::abs;
   unsigned nsize;
 
   nsize = _yield_stress_vector.size();
@@ -390,7 +423,7 @@ FiniteStrainPlasticMaterial::getYieldStress(const Real eqpe)
 
   while (ind < nsize)
   {
-    if (std::abs(eqpe - _yield_stress_vector[ind]) < tol)
+    if (abs(eqpe - _yield_stress_vector[ind]) < tol)
       return _yield_stress_vector[ind + 1];
 
     if (ind + 2 < nsize)
@@ -410,8 +443,10 @@ FiniteStrainPlasticMaterial::getYieldStress(const Real eqpe)
   return 0.0;
 }
 
-Real
-FiniteStrainPlasticMaterial::getdYieldStressdPlasticStrain(const Real eqpe)
+template <bool is_ad>
+GenericReal<is_ad>
+FiniteStrainPlasticMaterialTempl<is_ad>::getdYieldStressdPlasticStrain(
+    const GenericReal<is_ad> eqpe)
 {
   unsigned nsize;
 
@@ -439,3 +474,6 @@ FiniteStrainPlasticMaterial::getdYieldStressdPlasticStrain(const Real eqpe)
 
   return 0.0;
 }
+
+template class FiniteStrainPlasticMaterialTempl<false>;
+template class FiniteStrainPlasticMaterialTempl<true>;
