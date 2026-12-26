@@ -11,11 +11,14 @@
 #include "libmesh/int_range.h"
 
 registerMooseObject("SolidMechanicsApp", CrystalPlasticityTwinningKalidindiUpdate);
+registerMooseObject("SolidMechanicsApp", ADCrystalPlasticityTwinningKalidindiUpdate);
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityTwinningKalidindiUpdate::validParams()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::validParams()
 {
-  InputParameters params = CrystalPlasticityStressUpdateBase::validParams();
+  using std::sqrt;
+  InputParameters params = Base::validParams();
   params.addClassDescription(
       "Twinning propagation model based on Kalidindi's treatment of twinning in a FCC material");
   params.addParam<Real>(
@@ -37,7 +40,7 @@ CrystalPlasticityTwinningKalidindiUpdate::validParams()
       "strain rate calculation");
   params.addRangeCheckedParam<Real>(
       "characteristic_twin_shear",
-      1.0 / std::sqrt(2.0),
+      1.0 / sqrt(2.0),
       "characteristic_twin_shear>0",
       "The amount of shear that is associated with a twin in this cubic structure");
   params.addRangeCheckedParam<Real>(
@@ -73,29 +76,34 @@ CrystalPlasticityTwinningKalidindiUpdate::validParams()
   return params;
 }
 
-CrystalPlasticityTwinningKalidindiUpdate::CrystalPlasticityTwinningKalidindiUpdate(
+template <bool is_ad>
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::CrystalPlasticityTwinningKalidindiUpdateTempl(
     const InputParameters & parameters)
-  : CrystalPlasticityStressUpdateBase(parameters),
+  : Base(parameters),
 
-    _total_twin_volume_fraction(declareProperty<Real>(_base_name + "total_volume_fraction_twins")),
+    _total_twin_volume_fraction(this->template declareGenericProperty<Real, is_ad>(
+        _base_name + "total_volume_fraction_twins")),
     _total_twin_volume_fraction_old(
-        getMaterialPropertyOld<Real>(_base_name + "total_volume_fraction_twins")),
-    _initial_total_twin_volume_fraction(getParam<Real>("initial_total_twin_volume_fraction")),
-    _twin_volume_fraction(
-        declareProperty<std::vector<Real>>(_base_name + "twin_system_volume_fraction")),
-    _twin_volume_fraction_old(
-        getMaterialPropertyOld<std::vector<Real>>(_base_name + "twin_system_volume_fraction")),
-    _twin_volume_fraction_increment(
-        declareProperty<std::vector<Real>>(_base_name + "twin_system_volume_fraction_increment")),
-    _reference_strain_rate(getParam<Real>("twin_reference_strain_rate")),
-    _rate_sensitivity_exponent(getParam<Real>("twin_strain_rate_sensitivity_exponent")),
-    _characteristic_twin_shear(getParam<Real>("characteristic_twin_shear")),
-    _twin_initial_lattice_friction(getParam<Real>("initial_twin_lattice_friction")),
+        this->template getMaterialPropertyOld<Real>(_base_name + "total_volume_fraction_twins")),
+    _initial_total_twin_volume_fraction(
+        this->template getParam<Real>("initial_total_twin_volume_fraction")),
+    _twin_volume_fraction(this->template declareGenericProperty<std::vector<Real>, is_ad>(
+        _base_name + "twin_system_volume_fraction")),
+    _twin_volume_fraction_old(this->template getMaterialPropertyOld<std::vector<Real>>(
+        _base_name + "twin_system_volume_fraction")),
+    _twin_volume_fraction_increment(this->template declareGenericProperty<std::vector<Real>, is_ad>(
+        _base_name + "twin_system_volume_fraction_increment")),
+    _reference_strain_rate(this->template getParam<Real>("twin_reference_strain_rate")),
+    _rate_sensitivity_exponent(
+        this->template getParam<Real>("twin_strain_rate_sensitivity_exponent")),
+    _characteristic_twin_shear(this->template getParam<Real>("characteristic_twin_shear")),
+    _twin_initial_lattice_friction(this->template getParam<Real>("initial_twin_lattice_friction")),
     _non_coplanar_coefficient_twin_hardening(
-        getParam<Real>("non_coplanar_coefficient_twin_hardening")),
-    _coplanar_coefficient_twin_hardening(getParam<Real>("coplanar_coefficient_twin_hardening")),
-    _noncoplanar_exponent(getParam<Real>("non_coplanar_twin_hardening_exponent")),
-    _limit_twin_volume_fraction(getParam<Real>("upper_limit_twin_volume_fraction")),
+        this->template getParam<Real>("non_coplanar_coefficient_twin_hardening")),
+    _coplanar_coefficient_twin_hardening(
+        this->template getParam<Real>("coplanar_coefficient_twin_hardening")),
+    _noncoplanar_exponent(this->template getParam<Real>("non_coplanar_twin_hardening_exponent")),
+    _limit_twin_volume_fraction(this->template getParam<Real>("upper_limit_twin_volume_fraction")),
 
     // resize local caching vectors used for substepping
     _previous_substep_twin_resistance(_number_slip_systems, 0.0),
@@ -105,17 +113,18 @@ CrystalPlasticityTwinningKalidindiUpdate::CrystalPlasticityTwinningKalidindiUpda
 {
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::initQpStatefulProperties()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::initQpStatefulProperties()
 {
-  CrystalPlasticityStressUpdateBase::initQpStatefulProperties();
+  Base::initQpStatefulProperties();
 
   // Resize constitutive-model specific material properties
   _twin_volume_fraction[_qp].resize(_number_slip_systems);
 
   // Set constitutive-model specific initial values from parameters
   _total_twin_volume_fraction[_qp] = _initial_total_twin_volume_fraction;
-  const Real twin_volume_fraction_per_system =
+  const GenericReal<is_ad> twin_volume_fraction_per_system =
       _initial_total_twin_volume_fraction / _number_slip_systems;
   for (const auto i : make_range(_number_slip_systems))
   {
@@ -125,36 +134,44 @@ CrystalPlasticityTwinningKalidindiUpdate::initQpStatefulProperties()
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::setMaterialVectorSize()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::setMaterialVectorSize()
 {
-  CrystalPlasticityStressUpdateBase::setMaterialVectorSize();
+  Base::setMaterialVectorSize();
 
   // Resize non-stateful material properties
   _twin_volume_fraction_increment[_qp].resize(_number_slip_systems);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::setInitialConstitutiveVariableValues()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::setInitialConstitutiveVariableValues()
 {
-  _slip_resistance[_qp] = _slip_resistance_old[_qp];
-  _previous_substep_twin_resistance = _slip_resistance_old[_qp];
+  _slip_resistance[_qp].assign(_slip_resistance_old[_qp].begin(), _slip_resistance_old[_qp].end());
+  _previous_substep_twin_resistance.assign(_slip_resistance_old[_qp].begin(),
+                                           _slip_resistance_old[_qp].end());
 
-  _twin_volume_fraction[_qp] = _twin_volume_fraction_old[_qp];
-  _previous_substep_twin_volume_fraction = _twin_volume_fraction_old[_qp];
+  _twin_volume_fraction[_qp].assign(_twin_volume_fraction_old[_qp].begin(),
+                                    _twin_volume_fraction_old[_qp].end());
+  _previous_substep_twin_volume_fraction.assign(_twin_volume_fraction_old[_qp].begin(),
+                                                _twin_volume_fraction_old[_qp].end());
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::setSubstepConstitutiveVariableValues()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::setSubstepConstitutiveVariableValues()
 {
   _slip_resistance[_qp] = _previous_substep_twin_resistance;
   _twin_volume_fraction[_qp] = _previous_substep_twin_volume_fraction;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityTwinningKalidindiUpdate::calculateSlipRate()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::calculateSlipRate()
 {
-  Real total_twin_volume_fraction = 0.0;
+  using std::pow;
+  GenericReal<is_ad> total_twin_volume_fraction = 0.0;
   for (const auto i : make_range(_number_slip_systems))
     total_twin_volume_fraction += _twin_volume_fraction[_qp][i];
 
@@ -164,8 +181,8 @@ CrystalPlasticityTwinningKalidindiUpdate::calculateSlipRate()
     {
       if (_tau[_qp][i] > 0.0)
       {
-        const Real driving_force = (_tau[_qp][i] / _slip_resistance[_qp][i]);
-        _slip_increment[_qp][i] = std::pow(driving_force, (1.0 / _rate_sensitivity_exponent)) *
+        const GenericReal<is_ad> driving_force = (_tau[_qp][i] / _slip_resistance[_qp][i]);
+        _slip_increment[_qp][i] = pow(driving_force, (1.0 / _rate_sensitivity_exponent)) *
                                   _reference_strain_rate * _substep_dt;
       }
       else // twin propagation is directional
@@ -193,11 +210,12 @@ CrystalPlasticityTwinningKalidindiUpdate::calculateSlipRate()
   return true;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::calculateConstitutiveSlipDerivative(
-    std::vector<Real> & dslip_dtau)
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::calculateConstitutiveSlipDerivative(
+    std::vector<GenericReal<is_ad>> & dslip_dtau)
 {
-  Real total_twin_volume_fraction = 0.0;
+  GenericReal<is_ad> total_twin_volume_fraction = 0.0;
   for (const auto i : make_range(_number_slip_systems))
     total_twin_volume_fraction += _twin_volume_fraction[_qp][i];
 
@@ -217,45 +235,50 @@ CrystalPlasticityTwinningKalidindiUpdate::calculateConstitutiveSlipDerivative(
   }
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityTwinningKalidindiUpdate::areConstitutiveStateVariablesConverged()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::areConstitutiveStateVariablesConverged()
 {
-  if (isConstitutiveStateVariableConverged(_twin_volume_fraction[_qp],
-                                           _twin_volume_fraction_before_update,
-                                           _previous_substep_twin_volume_fraction,
-                                           _rel_state_var_tol) &&
-      isConstitutiveStateVariableConverged(_slip_resistance[_qp],
-                                           _twin_resistance_before_update,
-                                           _previous_substep_twin_resistance,
-                                           _resistance_tol))
+  if (this->isConstitutiveStateVariableConverged(_twin_volume_fraction[_qp],
+                                                 _twin_volume_fraction_before_update,
+                                                 _previous_substep_twin_volume_fraction,
+                                                 _rel_state_var_tol) &&
+      this->isConstitutiveStateVariableConverged(_slip_resistance[_qp],
+                                                 _twin_resistance_before_update,
+                                                 _previous_substep_twin_resistance,
+                                                 _resistance_tol))
     return true;
   return false;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::updateSubstepConstitutiveVariableValues()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::updateSubstepConstitutiveVariableValues()
 {
   _previous_substep_twin_resistance = _slip_resistance[_qp];
   _previous_substep_twin_volume_fraction = _twin_volume_fraction[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::cacheStateVariablesBeforeUpdate()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::cacheStateVariablesBeforeUpdate()
 {
   _twin_resistance_before_update = _slip_resistance[_qp];
   _twin_volume_fraction_before_update = _twin_volume_fraction[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::calculateStateVariableEvolutionRateComponent()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::calculateStateVariableEvolutionRateComponent()
 {
   for (const auto i : make_range(_number_slip_systems))
     _twin_volume_fraction_increment[_qp][i] =
         _slip_increment[_qp][i] / _characteristic_twin_shear * _substep_dt;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityTwinningKalidindiUpdate::updateStateVariables()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::updateStateVariables()
 {
   if (calculateTwinVolumeFraction())
     return true;
@@ -263,8 +286,9 @@ CrystalPlasticityTwinningKalidindiUpdate::updateStateVariables()
     return false;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityTwinningKalidindiUpdate::calculateTwinVolumeFraction()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::calculateTwinVolumeFraction()
 {
   _total_twin_volume_fraction[_qp] = 0.0;
 
@@ -310,10 +334,12 @@ CrystalPlasticityTwinningKalidindiUpdate::calculateTwinVolumeFraction()
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityTwinningKalidindiUpdate::calculateTwinResistance()
+CrystalPlasticityTwinningKalidindiUpdateTempl<is_ad>::calculateTwinResistance()
 {
-  DenseVector<Real> twin_hardening_increment(_number_slip_systems);
+  using std::pow;
+  DenseVector<GenericReal<is_ad>> twin_hardening_increment(_number_slip_systems);
 
   for (const auto i : make_range(_number_slip_systems))
   {
@@ -334,7 +360,7 @@ CrystalPlasticityTwinningKalidindiUpdate::calculateTwinResistance()
         if (_slip_increment[_qp][j] > 0.0)
           twin_hardening_increment(i) +=
               _non_coplanar_coefficient_twin_hardening *
-              std::pow(_total_twin_volume_fraction[_qp], _noncoplanar_exponent) *
+              pow(_total_twin_volume_fraction[_qp], _noncoplanar_exponent) *
               _twin_volume_fraction[_qp][j];
       }
     }
@@ -349,3 +375,6 @@ CrystalPlasticityTwinningKalidindiUpdate::calculateTwinResistance()
       _slip_resistance[_qp][i] = twin_hardening_increment(i) + _previous_substep_twin_resistance[i];
   }
 }
+
+template class CrystalPlasticityTwinningKalidindiUpdateTempl<false>;
+template class CrystalPlasticityTwinningKalidindiUpdateTempl<true>;

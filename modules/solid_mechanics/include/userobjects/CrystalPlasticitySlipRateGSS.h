@@ -15,15 +15,19 @@
 /**
  * Phenomenological constitutive model slip rate userobject class.
  */
-class CrystalPlasticitySlipRateGSS : public CrystalPlasticitySlipRate
+template <bool is_ad>
+class CrystalPlasticitySlipRateGSSTempl : public CrystalPlasticitySlipRateTempl<is_ad>
 {
+  using Base = CrystalPlasticitySlipRateTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticitySlipRateGSS(const InputParameters & parameters);
+  CrystalPlasticitySlipRateGSSTempl(const InputParameters & parameters);
 
-  virtual bool calcSlipRate(unsigned int qp, Real dt, std::vector<Real> & val) const;
-  virtual bool calcSlipRateDerivative(unsigned int qp, Real /*dt*/, std::vector<Real> & val) const;
+  virtual bool calcSlipRate(unsigned int qp, Real dt, std::vector<GenericReal<is_ad>> & val) const;
+  virtual bool
+  calcSlipRateDerivative(unsigned int qp, Real /*dt*/, std::vector<GenericReal<is_ad>> & val) const;
   virtual void calcFlowDirection(unsigned int qp,
                                  std::vector<RankTwoTensor> & flow_direction) const;
 
@@ -31,12 +35,25 @@ protected:
   virtual void readFileFlowRateParams();
   virtual void getFlowRateParams();
 
-  const MaterialProperty<std::vector<Real>> & _mat_prop_state_var;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_state_var;
 
-  const MaterialProperty<RankTwoTensor> & _pk2;
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _pk2;
 
   DenseVector<Real> _a0;
   DenseVector<Real> _xm;
 
   const MaterialProperty<std::vector<RankTwoTensor>> & _flow_direction;
+
+  using Base::_crysrot;
+  using Base::_flowprops;
+  using Base::_mo;
+  using Base::_name;
+  using Base::_no;
+  using Base::_num_slip_sys_flowrate_props;
+  using Base::_slip_incr_tol;
+  using Base::_slip_sys_flow_prop_file_name;
+  using Base::_variable_size;
 };
+
+using CrystalPlasticitySlipRateGSS = CrystalPlasticitySlipRateGSSTempl<false>;
+using ADCrystalPlasticitySlipRateGSS = CrystalPlasticitySlipRateGSSTempl<true>;

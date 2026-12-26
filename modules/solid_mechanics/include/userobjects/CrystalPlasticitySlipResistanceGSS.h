@@ -14,15 +14,24 @@
 /**
  * Phenomenological constitutive model slip resistance userobject class.
  */
-class CrystalPlasticitySlipResistanceGSS : public CrystalPlasticitySlipResistance
+template <bool is_ad>
+class CrystalPlasticitySlipResistanceGSSTempl : public CrystalPlasticitySlipResistanceTempl<is_ad>
 {
+  using Base = CrystalPlasticitySlipResistanceTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticitySlipResistanceGSS(const InputParameters & parameters);
+  CrystalPlasticitySlipResistanceGSSTempl(const InputParameters & parameters);
 
-  virtual bool calcSlipResistance(unsigned int qp, std::vector<Real> & val) const;
+  virtual bool calcSlipResistance(unsigned int qp, std::vector<GenericReal<is_ad>> & val) const;
 
 protected:
-  const MaterialProperty<std::vector<Real>> & _mat_prop_state_var;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_state_var;
+
+  using Base::_name;
+  using Base::_variable_size;
 };
+
+using CrystalPlasticitySlipResistanceGSS = CrystalPlasticitySlipResistanceGSSTempl<false>;
+using ADCrystalPlasticitySlipResistanceGSS = CrystalPlasticitySlipResistanceGSSTempl<true>;

@@ -9,7 +9,6 @@
 
 #include "ADComputeLagrangianStrain.h"
 #include "LagrangianRotation.h"
-#include "FactorizedRankTwoTensor.h"
 #include "libmesh/quadrature.h"
 
 registerMooseObject("SolidMechanicsApp", ADComputeLagrangianStrain);
@@ -268,18 +267,7 @@ ADComputeLagrangianStrainBase<G, plane_stress>::computeQpProperties()
     _stretch[_qp] = I;
     if (_large_kinematics)
     {
-      // The polar derivative stays finite at repeated principal stretches.
-      const auto value = MetaPhysicL::raw_value(F);
-      const RankTwoTensor U =
-          MathUtils::sqrt(FactorizedRankTwoTensor(value.transpose() * value)).get();
-      const auto R = value * U.inverse();
-      const auto Y = U.trace() * RankTwoTensor::Identity() - U;
-      const auto Z = R * Y;
-      const auto O = Z * R.transpose();
-      usingTensorIndices(i_, j_, k_, l_);
-      const auto dR =
-          (O.template times<i_, k_, l_, j_>(Y) - Z.template times<i_, l_, k_, j_>(Z)) / Y.det();
-      _rotation[_qp] = R + dR * (F - value);
+      _rotation[_qp] = LagrangianKinematics::polarRotation(F);
       _stretch[_qp] = _rotation[_qp].transpose() * F;
     }
   }

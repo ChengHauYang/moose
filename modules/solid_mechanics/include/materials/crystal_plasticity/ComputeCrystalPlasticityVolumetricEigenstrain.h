@@ -19,13 +19,16 @@
  *    $\dot{Fv} * Fv^{-1} = \dot{_volumetric_strain}$
  *    volumetric_eigenstrain = 0.5 * (Fv^{T} * Fv - I)
  */
-class ComputeCrystalPlasticityVolumetricEigenstrain
-  : public DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBase>
+template <bool is_ad>
+class ComputeCrystalPlasticityVolumetricEigenstrainTempl
+  : public DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>>
 {
+  using Base = DerivativeMaterialInterface<ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad>>;
+
 public:
   static InputParameters validParams();
 
-  ComputeCrystalPlasticityVolumetricEigenstrain(const InputParameters & parameters);
+  ComputeCrystalPlasticityVolumetricEigenstrainTempl(const InputParameters & parameters);
 
 protected:
   ///Compute the deformation gradient due to volumetric expansion
@@ -35,14 +38,15 @@ protected:
    * Computes the linear component of the volume change due to voids,
    * assuming perfect spheres with the same radius value
    */
-  virtual Real computeLinearComponentVolume(const Real & radius, const Real & density);
+  virtual GenericReal<is_ad> computeLinearComponentVolume(const GenericReal<is_ad> & radius,
+                                                          const GenericReal<is_ad> & density);
 
   /**
    * Spherical void number density, in 1/mm^3, as computed by a separate material.
    *  Note that this value is the OLD material property and thus lags the current
    * value by a single timestep.
    */
-  const MaterialProperty<Real> & _void_density;
+  const GenericMaterialProperty<Real, is_ad> & _void_density;
   const MaterialProperty<Real> & _void_density_old;
 
   /**
@@ -50,12 +54,26 @@ protected:
    *  Note that this value is the OLD material property and thus lags the current
    * value by a single timestep.
    */
-  const MaterialProperty<Real> & _void_radius;
+  const GenericMaterialProperty<Real, is_ad> & _void_radius;
   const MaterialProperty<Real> & _void_radius_old;
 
   /**
    * Linear strain value, to be multiplied by the identity matrix, resulting
    * from the current volume change conversion
    */
-  MaterialProperty<Real> & _equivalent_linear_change;
+  GenericMaterialProperty<Real, is_ad> & _equivalent_linear_change;
+
+  using Base::_crysrot;
+  using Base::_deformation_gradient;
+  using Base::_deformation_gradient_name;
+  using Base::_deformation_gradient_old;
+  using Base::_dt;
+  using Base::_eigenstrain_name;
+  using Base::_qp;
+  using Base::_substep_dt;
 };
+
+using ComputeCrystalPlasticityVolumetricEigenstrain =
+    ComputeCrystalPlasticityVolumetricEigenstrainTempl<false>;
+using ADComputeCrystalPlasticityVolumetricEigenstrain =
+    ComputeCrystalPlasticityVolumetricEigenstrainTempl<true>;

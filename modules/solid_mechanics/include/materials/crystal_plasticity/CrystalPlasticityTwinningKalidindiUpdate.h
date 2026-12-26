@@ -20,12 +20,16 @@
  * are compatible with twinning.
  */
 
-class CrystalPlasticityTwinningKalidindiUpdate : public CrystalPlasticityStressUpdateBase
+template <bool is_ad>
+class CrystalPlasticityTwinningKalidindiUpdateTempl
+  : public CrystalPlasticityStressUpdateBaseTempl<is_ad>
 {
+  using Base = CrystalPlasticityStressUpdateBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityTwinningKalidindiUpdate(const InputParameters & parameters);
+  CrystalPlasticityTwinningKalidindiUpdateTempl(const InputParameters & parameters);
 
 protected:
   virtual void initQpStatefulProperties() override;
@@ -45,7 +49,8 @@ protected:
    */
   virtual bool calculateSlipRate() override;
 
-  virtual void calculateConstitutiveSlipDerivative(std::vector<Real> & dslip_dtau) override;
+  virtual void
+  calculateConstitutiveSlipDerivative(std::vector<GenericReal<is_ad>> & dslip_dtau) override;
 
   virtual void cacheStateVariablesBeforeUpdate() override;
 
@@ -82,15 +87,15 @@ protected:
   virtual bool areConstitutiveStateVariablesConverged() override;
 
   ///@{Total volume fraction of twins across all twin systems
-  MaterialProperty<Real> & _total_twin_volume_fraction;
+  GenericMaterialProperty<Real, is_ad> & _total_twin_volume_fraction;
   const MaterialProperty<Real> & _total_twin_volume_fraction_old;
   const Real _initial_total_twin_volume_fraction;
   ///@}
 
   ///@{Twin volume fraction per twin system
-  MaterialProperty<std::vector<Real>> & _twin_volume_fraction;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _twin_volume_fraction;
   const MaterialProperty<std::vector<Real>> & _twin_volume_fraction_old;
-  MaterialProperty<std::vector<Real>> & _twin_volume_fraction_increment;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _twin_volume_fraction_increment;
   ///@}
 
   ///@{Power-law slip rate calculation coefficients, from Kalidindi IJP 17 (2001), 837-860
@@ -108,12 +113,32 @@ protected:
   ///@}
 
   ///@{Stores the twin system resistance, twin volume fractions from the previous substep
-  std::vector<Real> _previous_substep_twin_resistance;
-  std::vector<Real> _previous_substep_twin_volume_fraction;
+  std::vector<GenericReal<is_ad>> _previous_substep_twin_resistance;
+  std::vector<GenericReal<is_ad>> _previous_substep_twin_volume_fraction;
   // ///@}
 
   ///@{ Caching current twin resistance, twin volume fractions values before final update
-  std::vector<Real> _twin_resistance_before_update;
-  std::vector<Real> _twin_volume_fraction_before_update;
+  std::vector<GenericReal<is_ad>> _twin_resistance_before_update;
+  std::vector<GenericReal<is_ad>> _twin_volume_fraction_before_update;
   ///@}
+
+  using Base::_base_name;
+  using Base::_number_slip_systems;
+  using Base::_print_convergence_message;
+  using Base::_qp;
+  using Base::_rel_state_var_tol;
+  using Base::_resistance_tol;
+  using Base::_slip_incr_tol;
+  using Base::_slip_increment;
+  using Base::_slip_plane_normal;
+  using Base::_slip_resistance;
+  using Base::_slip_resistance_old;
+  using Base::_substep_dt;
+  using Base::_tau;
+  using Base::_zero_tol;
 };
+
+using CrystalPlasticityTwinningKalidindiUpdate =
+    CrystalPlasticityTwinningKalidindiUpdateTempl<false>;
+using ADCrystalPlasticityTwinningKalidindiUpdate =
+    CrystalPlasticityTwinningKalidindiUpdateTempl<true>;

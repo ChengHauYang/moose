@@ -11,11 +11,13 @@
 #include "libmesh/int_range.h"
 
 registerMooseObject("SolidMechanicsApp", CrystalPlasticityKalidindiUpdate);
+registerMooseObject("SolidMechanicsApp", ADCrystalPlasticityKalidindiUpdate);
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityKalidindiUpdate::validParams()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::validParams()
 {
-  InputParameters params = CrystalPlasticityStressUpdateBase::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Kalidindi version of homogeneous crystal plasticity.");
   params.addParam<Real>("r", 1.0, "Latent hardening coefficient");
   params.addParam<Real>("h", 541.5, "hardening constants");
@@ -32,17 +34,18 @@ CrystalPlasticityKalidindiUpdate::validParams()
   return params;
 }
 
-CrystalPlasticityKalidindiUpdate::CrystalPlasticityKalidindiUpdate(
+template <bool is_ad>
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::CrystalPlasticityKalidindiUpdateTempl(
     const InputParameters & parameters)
-  : CrystalPlasticityStressUpdateBase(parameters),
+  : Base(parameters),
     // Constitutive values
-    _r(getParam<Real>("r")),
-    _h(getParam<Real>("h")),
-    _tau_sat(getParam<Real>("t_sat")),
-    _gss_a(getParam<Real>("gss_a")),
-    _ao(getParam<Real>("ao")),
-    _xm(getParam<Real>("xm")),
-    _gss_initial(getParam<Real>("gss_initial")),
+    _r(this->template getParam<Real>("r")),
+    _h(this->template getParam<Real>("h")),
+    _tau_sat(this->template getParam<Real>("t_sat")),
+    _gss_a(this->template getParam<Real>("gss_a")),
+    _ao(this->template getParam<Real>("ao")),
+    _xm(this->template getParam<Real>("xm")),
+    _gss_initial(this->template getParam<Real>("gss_initial")),
 
     // resize vectors used in the consititutive slip hardening
     _hb(_number_slip_systems, 0.0),
@@ -54,16 +57,18 @@ CrystalPlasticityKalidindiUpdate::CrystalPlasticityKalidindiUpdate(
 
     // Twinning contributions, if used
     _include_twinning_in_Lp(parameters.isParamValid("total_twin_volume_fraction")),
-    _twin_volume_fraction_total(_include_twinning_in_Lp
-                                    ? &getMaterialPropertyOld<Real>("total_twin_volume_fraction")
-                                    : nullptr)
+    _twin_volume_fraction_total(
+        _include_twinning_in_Lp
+            ? &this->template getMaterialPropertyOld<Real>("total_twin_volume_fraction")
+            : nullptr)
 {
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::initQpStatefulProperties()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::initQpStatefulProperties()
 {
-  CrystalPlasticityStressUpdateBase::initQpStatefulProperties();
+  Base::initQpStatefulProperties();
   for (const auto i : make_range(_number_slip_systems))
   {
     _slip_resistance[_qp][i] = _gss_initial;
@@ -71,36 +76,40 @@ CrystalPlasticityKalidindiUpdate::initQpStatefulProperties()
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::setInitialConstitutiveVariableValues()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::setInitialConstitutiveVariableValues()
 {
   // Would also set old dislocation densities here if included in this model
-  _slip_resistance[_qp] = _slip_resistance_old[_qp];
-  _previous_substep_slip_resistance = _slip_resistance_old[_qp];
+  _slip_resistance[_qp].assign(_slip_resistance_old[_qp].begin(), _slip_resistance_old[_qp].end());
+  _previous_substep_slip_resistance.assign(_slip_resistance_old[_qp].begin(),
+                                           _slip_resistance_old[_qp].end());
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::setSubstepConstitutiveVariableValues()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::setSubstepConstitutiveVariableValues()
 {
   // Would also set substepped dislocation densities here if included in this model
   _slip_resistance[_qp] = _previous_substep_slip_resistance;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityKalidindiUpdate::calculateSlipRate()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::calculateSlipRate()
 {
+  using std::abs, std::pow;
   for (const auto i : make_range(_number_slip_systems))
   {
-    _slip_increment[_qp][i] =
-        _ao * std::pow(std::abs(_tau[_qp][i] / _slip_resistance[_qp][i]), 1.0 / _xm);
+    _slip_increment[_qp][i] = _ao * pow(abs(_tau[_qp][i] / _slip_resistance[_qp][i]), 1.0 / _xm);
     if (_tau[_qp][i] < 0.0)
       _slip_increment[_qp][i] *= -1.0;
 
-    if (std::abs(_slip_increment[_qp][i]) * _substep_dt > _slip_incr_tol)
+    if (abs(_slip_increment[_qp][i]) * _substep_dt > _slip_incr_tol)
     {
       if (_print_convergence_message)
         mooseWarning("Maximum allowable slip increment exceeded ",
-                     std::abs(_slip_increment[_qp][i]) * _substep_dt);
+                     abs(_slip_increment[_qp][i]) * _substep_dt);
 
       return false;
     }
@@ -108,9 +117,10 @@ CrystalPlasticityKalidindiUpdate::calculateSlipRate()
   return true;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::calculateEquivalentSlipIncrement(
-    RankTwoTensor & equivalent_slip_increment)
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::calculateEquivalentSlipIncrement(
+    GenericRankTwoTensor<is_ad> & equivalent_slip_increment)
 {
   if (_include_twinning_in_Lp)
   {
@@ -119,56 +129,63 @@ CrystalPlasticityKalidindiUpdate::calculateEquivalentSlipIncrement(
                                    _flow_direction[_qp][i] * _slip_increment[_qp][i] * _substep_dt;
   }
   else // if no twinning volume fraction material property supplied, use base class
-    CrystalPlasticityStressUpdateBase::calculateEquivalentSlipIncrement(equivalent_slip_increment);
+    Base::calculateEquivalentSlipIncrement(equivalent_slip_increment);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::calculateConstitutiveSlipDerivative(
-    std::vector<Real> & dslip_dtau)
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::calculateConstitutiveSlipDerivative(
+    std::vector<GenericReal<is_ad>> & dslip_dtau)
 {
+  using std::abs, std::pow;
   for (const auto i : make_range(_number_slip_systems))
   {
     if (MooseUtils::absoluteFuzzyEqual(_tau[_qp][i], 0.0))
       dslip_dtau[i] = 0.0;
     else
       dslip_dtau[i] = _ao / _xm *
-                      std::pow(std::abs(_tau[_qp][i] / _slip_resistance[_qp][i]), 1.0 / _xm - 1.0) /
+                      pow(abs(_tau[_qp][i] / _slip_resistance[_qp][i]), 1.0 / _xm - 1.0) /
                       _slip_resistance[_qp][i];
   }
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityKalidindiUpdate::areConstitutiveStateVariablesConverged()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::areConstitutiveStateVariablesConverged()
 {
-  return isConstitutiveStateVariableConverged(_slip_resistance[_qp],
-                                              _slip_resistance_before_update,
-                                              _previous_substep_slip_resistance,
-                                              _resistance_tol);
+  return this->isConstitutiveStateVariableConverged(_slip_resistance[_qp],
+                                                    _slip_resistance_before_update,
+                                                    _previous_substep_slip_resistance,
+                                                    _resistance_tol);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::updateSubstepConstitutiveVariableValues()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::updateSubstepConstitutiveVariableValues()
 {
   // Would also set substepped dislocation densities here if included in this model
   _previous_substep_slip_resistance = _slip_resistance[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::cacheStateVariablesBeforeUpdate()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::cacheStateVariablesBeforeUpdate()
 {
   _slip_resistance_before_update = _slip_resistance[_qp];
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityKalidindiUpdate::calculateStateVariableEvolutionRateComponent()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::calculateStateVariableEvolutionRateComponent()
 {
+  using std::abs, std::pow;
   for (const auto i : make_range(_number_slip_systems))
   {
     // Clear out increment from the previous iteration
     _slip_resistance_increment[i] = 0.0;
 
-    _hb[i] = _h * std::pow(std::abs(1.0 - _slip_resistance[_qp][i] / _tau_sat), _gss_a);
-    const Real hsign = 1.0 - _slip_resistance[_qp][i] / _tau_sat;
+    _hb[i] = _h * pow(abs(1.0 - _slip_resistance[_qp][i] / _tau_sat), _gss_a);
+    const GenericReal<is_ad> hsign = 1.0 - _slip_resistance[_qp][i] / _tau_sat;
     if (hsign < 0.0)
       _hb[i] *= -1.0;
   }
@@ -183,16 +200,17 @@ CrystalPlasticityKalidindiUpdate::calculateStateVariableEvolutionRateComponent()
 
       if (iplane == jplane) // self vs. latent hardening
         _slip_resistance_increment[i] +=
-            std::abs(_slip_increment[_qp][j]) * _hb[j]; // q_{ab} = 1.0 for self hardening
+            abs(_slip_increment[_qp][j]) * _hb[j]; // q_{ab} = 1.0 for self hardening
       else
         _slip_resistance_increment[i] +=
-            std::abs(_slip_increment[_qp][j]) * _r * _hb[j]; // latent hardenign
+            abs(_slip_increment[_qp][j]) * _r * _hb[j]; // latent hardenign
     }
   }
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityKalidindiUpdate::updateStateVariables()
+CrystalPlasticityKalidindiUpdateTempl<is_ad>::updateStateVariables()
 {
   // Now perform the check to see if the slip system should be updated
   for (const auto i : make_range(_number_slip_systems))
@@ -209,3 +227,6 @@ CrystalPlasticityKalidindiUpdate::updateStateVariables()
   }
   return true;
 }
+
+template class CrystalPlasticityKalidindiUpdateTempl<false>;
+template class CrystalPlasticityKalidindiUpdateTempl<true>;

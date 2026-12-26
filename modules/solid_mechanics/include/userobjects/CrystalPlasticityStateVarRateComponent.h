@@ -16,13 +16,18 @@
  * The virtual functions written below must be
  * over-ridden in derived classes to provide actual values
  */
-class CrystalPlasticityStateVarRateComponent : public CrystalPlasticityUOBase
+template <bool is_ad>
+class CrystalPlasticityStateVarRateComponentTempl : public CrystalPlasticityUOBase
 {
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityStateVarRateComponent(const InputParameters & parameters);
+  CrystalPlasticityStateVarRateComponentTempl(const InputParameters & parameters);
 
-  virtual bool calcStateVariableEvolutionRateComponent(unsigned int qp,
-                                                       std::vector<Real> & val) const = 0;
+  virtual bool
+  calcStateVariableEvolutionRateComponent(unsigned int qp,
+                                          std::vector<GenericReal<is_ad>> & val) const = 0;
 };
+
+using CrystalPlasticityStateVarRateComponent = CrystalPlasticityStateVarRateComponentTempl<false>;
+using ADCrystalPlasticityStateVarRateComponent = CrystalPlasticityStateVarRateComponentTempl<true>;

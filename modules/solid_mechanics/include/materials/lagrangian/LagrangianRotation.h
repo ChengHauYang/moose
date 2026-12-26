@@ -10,6 +10,7 @@
 #pragma once
 
 #include "RankTwoTensor.h"
+#include "FactorizedRankTwoTensor.h"
 
 namespace LagrangianKinematics
 {
@@ -90,5 +91,22 @@ rotationIncrement(const RankTwoTensorTempl<T> & f_inv,
     g = (1.0 - cos(theta)) / theta2;
   }
   return RankTwoTensorTempl<T>::Identity() + f * dw + g * dw * dw;
+}
+
+/// Differentiate the polar rotation using the right stretch.
+inline ADRankTwoTensor
+polarRotation(const ADRankTwoTensor & F)
+{
+  // The polar derivative stays finite at repeated principal stretches.
+  const auto value = MetaPhysicL::raw_value(F);
+  const RankTwoTensor U = MathUtils::sqrt(FactorizedRankTwoTensor(value.transpose() * value)).get();
+  const auto R = value * U.inverse();
+  const auto Y = U.trace() * RankTwoTensor::Identity() - U;
+  const auto Z = R * Y;
+  const auto O = Z * R.transpose();
+  usingTensorIndices(i_, j_, k_, l_);
+  const auto dR =
+      (O.template times<i_, k_, l_, j_>(Y) - Z.template times<i_, l_, k_, j_>(Z)) / Y.det();
+  return R + dR * (F - value);
 }
 }

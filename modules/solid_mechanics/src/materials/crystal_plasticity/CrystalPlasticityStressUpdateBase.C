@@ -14,8 +14,9 @@
 #include "Conversion.h"
 #include "MooseException.h"
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityStressUpdateBase::validParams()
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::validParams()
 {
   InputParameters params = Material::validParams();
   params.addParam<std::string>(
@@ -80,32 +81,41 @@ CrystalPlasticityStressUpdateBase::validParams()
   return params;
 }
 
-CrystalPlasticityStressUpdateBase::CrystalPlasticityStressUpdateBase(
+template <bool is_ad>
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::CrystalPlasticityStressUpdateBaseTempl(
     const InputParameters & parameters)
   : Material(parameters),
-    _base_name(isParamValid("base_name") ? getParam<std::string>("base_name") + "_" : ""),
-    _crystal_lattice_type(
-        getParam<MooseEnum>("crystal_lattice_type").getEnum<CrystalLatticeType>()),
-    _unit_cell_dimension(getParam<std::vector<Real>>("unit_cell_dimension")),
-    _number_slip_systems(getParam<unsigned int>("number_slip_systems")),
-    _slip_sys_file_name(getParam<FileName>("slip_sys_file_name")),
-    _number_cross_slip_directions(getParam<Real>("number_cross_slip_directions")),
-    _number_cross_slip_planes(getParam<Real>("number_cross_slip_planes")),
+    _base_name(this->isParamValid("base_name")
+                   ? this->template getParam<std::string>("base_name") + "_"
+                   : ""),
+    _crystal_lattice_type(this->template getParam<MooseEnum>("crystal_lattice_type")
+                              .template getEnum<CrystalLatticeType>()),
+    _unit_cell_dimension(this->template getParam<std::vector<Real>>("unit_cell_dimension")),
+    _number_slip_systems(this->template getParam<unsigned int>("number_slip_systems")),
+    _slip_sys_file_name(this->template getParam<FileName>("slip_sys_file_name")),
+    _number_cross_slip_directions(this->template getParam<Real>("number_cross_slip_directions")),
+    _number_cross_slip_planes(this->template getParam<Real>("number_cross_slip_planes")),
 
-    _rel_state_var_tol(getParam<Real>("stol")),
-    _slip_incr_tol(getParam<Real>("slip_increment_tolerance")),
-    _resistance_tol(getParam<Real>("resistance_tol")),
-    _zero_tol(getParam<Real>("zero_tol")),
+    _rel_state_var_tol(this->template getParam<Real>("stol")),
+    _slip_incr_tol(this->template getParam<Real>("slip_increment_tolerance")),
+    _resistance_tol(this->template getParam<Real>("resistance_tol")),
+    _zero_tol(this->template getParam<Real>("zero_tol")),
 
-    _slip_resistance(declareProperty<std::vector<Real>>(_base_name + "slip_resistance")),
-    _slip_resistance_old(getMaterialPropertyOld<std::vector<Real>>(_base_name + "slip_resistance")),
-    _slip_increment(declareProperty<std::vector<Real>>(_base_name + "slip_increment")),
+    _slip_resistance(this->template declareGenericProperty<std::vector<Real>, is_ad>(
+        _base_name + "slip_resistance")),
+    _slip_resistance_old(
+        this->template getMaterialPropertyOld<std::vector<Real>>(_base_name + "slip_resistance")),
+    _slip_increment(this->template declareGenericProperty<std::vector<Real>, is_ad>(
+        _base_name + "slip_increment")),
 
     _slip_direction(_number_slip_systems),
     _slip_plane_normal(_number_slip_systems),
-    _flow_direction(declareProperty<std::vector<RankTwoTensor>>(_base_name + "flow_direction")),
-    _tau(declareProperty<std::vector<Real>>(_base_name + "applied_shear_stress")),
-    _print_convergence_message(getParam<bool>("print_state_variable_convergence_error_messages"))
+    _flow_direction(
+        this->template declareProperty<std::vector<RankTwoTensor>>(_base_name + "flow_direction")),
+    _tau(this->template declareGenericProperty<std::vector<Real>, is_ad>(_base_name +
+                                                                         "applied_shear_stress")),
+    _print_convergence_message(
+        this->template getParam<bool>("print_state_variable_convergence_error_messages"))
 {
   getSlipSystems();
   sortCrossSlipFamilies();
@@ -116,14 +126,16 @@ CrystalPlasticityStressUpdateBase::CrystalPlasticityStressUpdateBase(
     _calculate_cross_slip = false;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::initQpStatefulProperties()
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::initQpStatefulProperties()
 {
   setMaterialVectorSize();
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::setMaterialVectorSize()
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::setMaterialVectorSize()
 {
   _tau[_qp].resize(_number_slip_systems);
   _flow_direction[_qp].resize(_number_slip_systems);
@@ -137,9 +149,11 @@ CrystalPlasticityStressUpdateBase::setMaterialVectorSize()
   _slip_increment[_qp].resize(_number_slip_systems);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::getSlipSystems()
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::getSlipSystems()
 {
+  using std::abs;
   bool orthonormal_error = false;
 
   // read in the slip system data from auxiliary text file
@@ -149,7 +163,7 @@ CrystalPlasticityStressUpdateBase::getSlipSystems()
 
   // check the size of the input
   if (_reader.getData().size() != _number_slip_systems)
-    paramError(
+    this->paramError(
         "number_slip_systems",
         "The number of rows in the slip system file should match the number of slip system.");
 
@@ -188,7 +202,7 @@ CrystalPlasticityStressUpdateBase::getSlipSystems()
     if (_crystal_lattice_type != CrystalLatticeType::HCP)
     {
       const auto magnitude = _slip_plane_normal[i] * _slip_direction[i];
-      if (std::abs(magnitude) > libMesh::TOLERANCE)
+      if (abs(magnitude) > libMesh::TOLERANCE)
       {
         orthonormal_error = true;
         break;
@@ -202,10 +216,12 @@ CrystalPlasticityStressUpdateBase::getSlipSystems()
                "coordinate system.");
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::transformHexagonalMillerBravaisSlipSystems(
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::transformHexagonalMillerBravaisSlipSystems(
     const MooseUtils::DelimitedFileReader & reader)
 {
+  using std::sqrt;
   const unsigned int miller_bravais_indices = 4;
   RealVectorValue temporary_slip_direction, temporary_slip_plane;
   // temporary_slip_plane.resize(LIBMESH_DIM);
@@ -226,8 +242,8 @@ CrystalPlasticityStressUpdateBase::transformHexagonalMillerBravaisSlipSystems(
   RankTwoTensor transform_matrix;
   transform_matrix.zero();
   transform_matrix(0, 0) = 1.0 / _unit_cell_dimension[0];
-  transform_matrix(1, 0) = 1.0 / (_unit_cell_dimension[0] * std::sqrt(3.0));
-  transform_matrix(1, 1) = 2.0 / (_unit_cell_dimension[0] * std::sqrt(3.0));
+  transform_matrix(1, 0) = 1.0 / (_unit_cell_dimension[0] * sqrt(3.0));
+  transform_matrix(1, 1) = 2.0 / (_unit_cell_dimension[0] * sqrt(3.0));
   transform_matrix(2, 2) = 1.0 / (_unit_cell_dimension[2]);
 
   for (const auto i : make_range(_number_slip_systems))
@@ -286,9 +302,11 @@ CrystalPlasticityStressUpdateBase::transformHexagonalMillerBravaisSlipSystems(
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::sortCrossSlipFamilies()
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::sortCrossSlipFamilies()
 {
+  using std::abs;
   if (_number_cross_slip_directions == 0)
   {
     _cross_slip_familes.resize(0);
@@ -315,7 +333,7 @@ CrystalPlasticityStressUpdateBase::sortCrossSlipFamilies()
       for (const auto k : make_range(Moose::dim))
       {
         unsigned int check_family_index = _cross_slip_familes[j][0];
-        dot_product += std::abs(_slip_direction[check_family_index](k) - _slip_direction[i](k));
+        dot_product += abs(_slip_direction[check_family_index](k) - _slip_direction[i](k));
       }
       // Then check if the dot product is one, if yes, add to family and break
       if (MooseUtils::absoluteFuzzyEqual(dot_product, 0.0))
@@ -353,8 +371,9 @@ CrystalPlasticityStressUpdateBase::sortCrossSlipFamilies()
   }
 }
 
+template <bool is_ad>
 unsigned int
-CrystalPlasticityStressUpdateBase::identifyCrossSlipFamily(const unsigned int index)
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::identifyCrossSlipFamily(const unsigned int index)
 {
   for (unsigned int i = 0; i < _number_cross_slip_directions; ++i)
     for (unsigned int j = 0; j < _number_cross_slip_planes; ++j)
@@ -365,15 +384,17 @@ CrystalPlasticityStressUpdateBase::identifyCrossSlipFamily(const unsigned int in
   mooseError("The supplied slip system index is not among the slip system families sorted.");
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::calculateFlowDirection(const RankTwoTensor & crysrot)
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::calculateFlowDirection(const RankTwoTensor & crysrot)
 {
   calculateSchmidTensor(
       _number_slip_systems, _slip_plane_normal, _slip_direction, _flow_direction[_qp], crysrot);
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::calculateSchmidTensor(
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::calculateSchmidTensor(
     const unsigned int & number_slip_systems,
     const std::vector<RealVectorValue> & plane_normal_vector,
     const std::vector<RealVectorValue> & direction_vector,
@@ -409,10 +430,11 @@ CrystalPlasticityStressUpdateBase::calculateSchmidTensor(
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::calculateShearStress(
-    const RankTwoTensor & pk2,
-    const RankTwoTensor & inverse_eigenstrain_deformation_grad,
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::calculateShearStress(
+    const GenericRankTwoTensor<is_ad> & pk2,
+    const GenericRankTwoTensor<is_ad> & inverse_eigenstrain_deformation_grad,
     const unsigned int & num_eigenstrains)
 {
   if (!num_eigenstrains)
@@ -423,27 +445,29 @@ CrystalPlasticityStressUpdateBase::calculateShearStress(
     return;
   }
 
-  RankTwoTensor eigenstrain_deformation_grad = inverse_eigenstrain_deformation_grad.inverse();
+  GenericRankTwoTensor<is_ad> eigenstrain_deformation_grad =
+      inverse_eigenstrain_deformation_grad.inverse();
   for (const auto i : make_range(_number_slip_systems))
   {
     // compute PK2_hat using deformation gradient
-    RankTwoTensor pk2_hat = eigenstrain_deformation_grad.det() *
-                            eigenstrain_deformation_grad.transpose() * pk2 *
-                            inverse_eigenstrain_deformation_grad.transpose();
+    GenericRankTwoTensor<is_ad> pk2_hat = eigenstrain_deformation_grad.det() *
+                                          eigenstrain_deformation_grad.transpose() * pk2 *
+                                          inverse_eigenstrain_deformation_grad.transpose();
     _tau[_qp][i] = pk2_hat.doubleContraction(_flow_direction[_qp][i]);
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::calculateTotalPlasticDeformationGradientDerivative(
-    RankFourTensor & dfpinvdpk2,
-    const RankTwoTensor & inverse_plastic_deformation_grad_old,
-    const RankTwoTensor & inverse_eigenstrain_deformation_grad_old,
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::calculateTotalPlasticDeformationGradientDerivative(
+    GenericRankFourTensor<is_ad> & dfpinvdpk2,
+    const GenericRankTwoTensor<is_ad> & inverse_plastic_deformation_grad_old,
+    const GenericRankTwoTensor<is_ad> & inverse_eigenstrain_deformation_grad_old,
     const unsigned int & num_eigenstrains)
 {
-  std::vector<Real> dslip_dtau(_number_slip_systems, 0.0);
-  std::vector<RankTwoTensor> dtaudpk2(_number_slip_systems);
-  std::vector<RankTwoTensor> dfpinvdslip(_number_slip_systems);
+  std::vector<GenericReal<is_ad>> dslip_dtau(_number_slip_systems, 0.0);
+  std::vector<GenericRankTwoTensor<is_ad>> dtaudpk2(_number_slip_systems);
+  std::vector<GenericRankTwoTensor<is_ad>> dfpinvdslip(_number_slip_systems);
 
   calculateConstitutiveSlipDerivative(dslip_dtau);
 
@@ -451,7 +475,7 @@ CrystalPlasticityStressUpdateBase::calculateTotalPlasticDeformationGradientDeriv
   {
     if (num_eigenstrains)
     {
-      RankTwoTensor eigenstrain_deformation_grad_old =
+      GenericRankTwoTensor<is_ad> eigenstrain_deformation_grad_old =
           inverse_eigenstrain_deformation_grad_old.inverse();
       dtaudpk2[j] = eigenstrain_deformation_grad_old.det() * eigenstrain_deformation_grad_old *
                     _flow_direction[_qp][j] * inverse_eigenstrain_deformation_grad_old;
@@ -463,34 +487,39 @@ CrystalPlasticityStressUpdateBase::calculateTotalPlasticDeformationGradientDeriv
   }
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::calculateEquivalentSlipIncrement(
-    RankTwoTensor & equivalent_slip_increment)
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::calculateEquivalentSlipIncrement(
+    GenericRankTwoTensor<is_ad> & equivalent_slip_increment)
 {
   // Sum up the slip increments to find the equivalent plastic strain due to slip
   for (const auto i : make_range(_number_slip_systems))
     equivalent_slip_increment += _flow_direction[_qp][i] * _slip_increment[_qp][i] * _substep_dt;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::setQp(const unsigned int & qp)
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::setQp(const unsigned int & qp)
 {
   _qp = qp;
 }
 
+template <bool is_ad>
 void
-CrystalPlasticityStressUpdateBase::setSubstepDt(const Real & substep_dt)
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::setSubstepDt(const Real & substep_dt)
 {
   _substep_dt = substep_dt;
 }
 
+template <bool is_ad>
 bool
-CrystalPlasticityStressUpdateBase::isConstitutiveStateVariableConverged(
-    const std::vector<Real> & current_var,
-    const std::vector<Real> & var_before_update,
-    const std::vector<Real> & previous_substep_var,
+CrystalPlasticityStressUpdateBaseTempl<is_ad>::isConstitutiveStateVariableConverged(
+    const std::vector<GenericReal<is_ad>> & current_var,
+    const std::vector<GenericReal<is_ad>> & var_before_update,
+    const std::vector<GenericReal<is_ad>> & previous_substep_var,
     const Real & tolerance)
 {
+  using std::abs;
   // sometimes the state variable size may not equal to the number of slip systems
   unsigned int sz = current_var.size();
   mooseAssert(current_var.size() == sz, "Current variable size does not match");
@@ -499,12 +528,12 @@ CrystalPlasticityStressUpdateBase::isConstitutiveStateVariableConverged(
 
   bool is_converged = true;
 
-  Real diff_val = 0.0;
-  Real abs_prev_substep_val = 0.0;
+  GenericReal<is_ad> diff_val = 0.0;
+  GenericReal<is_ad> abs_prev_substep_val = 0.0;
   for (const auto i : make_range(sz))
   {
-    diff_val = std::abs(var_before_update[i] - current_var[i]);
-    abs_prev_substep_val = std::abs(previous_substep_var[i]);
+    diff_val = abs(var_before_update[i] - current_var[i]);
+    abs_prev_substep_val = abs(previous_substep_var[i]);
 
     // set to false if the state variable is not converged
     if (abs_prev_substep_val < _zero_tol && diff_val > _zero_tol)
@@ -514,3 +543,6 @@ CrystalPlasticityStressUpdateBase::isConstitutiveStateVariableConverged(
   }
   return is_converged;
 }
+
+template class CrystalPlasticityStressUpdateBaseTempl<false>;
+template class CrystalPlasticityStressUpdateBaseTempl<true>;

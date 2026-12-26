@@ -544,4 +544,56 @@
     ratio_tol = 1e-6
     difference_tol = 1e-4
   []
+  [ad_crystal_slip]
+    type = PetscJacobianTester
+    input = crystal.i
+    issues = '#34582'
+    design = 'ADComputeMultipleCrystalPlasticityStress.md'
+    requirement = 'The system shall differentiate finite deformation, slip and hardening in a crystal plasticity stress update.'
+  []
+  [ad_crystal_eigenstrains]
+    type = PetscJacobianTester
+    input = crystal_eigenstrains.i
+    issues = '#34582'
+    design = 'ADComputeCrystalPlasticityThermalEigenstrain.md ADComputeCrystalPlasticityVolumetricEigenstrain.md'
+    requirement = 'The system shall include thermal and void expansion in the temperature derivatives of crystal plasticity stress.'
+  []
+  [ad_crystal_user_objects]
+    type = PetscJacobianTester
+    input = crystal_uo.i
+    issues = '#34582'
+    design = 'ADFiniteStrainUObasedCP.md'
+    requirement = 'The system shall propagate stress and state variable sensitivities through crystal slip rate and resistance user objects.'
+  []
+  [ad_crystal_voce]
+    type = PetscJacobianTester
+    input = crystal_voce.i
+    issues = '#34582'
+    design = 'ADCrystalPlasticityStateVarRateComponentVoce.md ADFiniteStrainUObasedCP.md'
+    requirement = 'The system shall include Voce self and latent hardening in the Jacobian for crystal slip on twelve FCC systems.'
+  []
+  [ad_crystal_twinning]
+    type = PetscJacobianTester
+    input = crystal_twinning.i
+    issues = '#34582'
+    design = 'ADCrystalPlasticityTwinningKalidindiUpdate.md'
+    requirement = 'The system shall differentiate combined slip and twin evolution in the crystal plasticity stress update.'
+  []
+  [ad_crystal_hcp]
+    type = PetscJacobianTester
+    input = crystal_hcp.i
+    run_sim = true
+    issues = '#34582'
+    design = 'ADCrystalPlasticityHCPDislocationSlipBeyerleinUpdate.md'
+    requirement = 'The system shall differentiate temperature-dependent basal slip in a hexagonal crystal in the crystal plasticity stress update.'
+  []
+  [ad_umat_tangent]
+    type = PetscJacobianTester
+    input = umat.i
+    issues = '#34582'
+    design = 'ADStressFromTangent.md AbaqusUMATStress.md'
+    requirement = 'The system shall assemble the mechanical Jacobian of an incremental small strain UMAT using its supplied tangent.'
+    capabilities = 'library_mode=dynamic & installation_type=in_tree'
+    valgrind = NONE
+  []
 []

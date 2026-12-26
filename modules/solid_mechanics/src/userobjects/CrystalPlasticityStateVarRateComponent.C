@@ -9,8 +9,9 @@
 
 #include "CrystalPlasticityStateVarRateComponent.h"
 
+template <bool is_ad>
 InputParameters
-CrystalPlasticityStateVarRateComponent::validParams()
+CrystalPlasticityStateVarRateComponentTempl<is_ad>::validParams()
 {
   InputParameters params = CrystalPlasticityUOBase::validParams();
   params.addClassDescription("Crystal plasticity state variable evolution rate component base "
@@ -18,8 +19,12 @@ CrystalPlasticityStateVarRateComponent::validParams()
   return params;
 }
 
-CrystalPlasticityStateVarRateComponent::CrystalPlasticityStateVarRateComponent(
+template <bool is_ad>
+CrystalPlasticityStateVarRateComponentTempl<is_ad>::CrystalPlasticityStateVarRateComponentTempl(
     const InputParameters & parameters)
   : CrystalPlasticityUOBase(parameters)
 {
 }
+
+template class CrystalPlasticityStateVarRateComponentTempl<false>;
+template class CrystalPlasticityStateVarRateComponentTempl<true>;

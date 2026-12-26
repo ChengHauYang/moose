@@ -14,12 +14,13 @@
 #include "RankFourTensor.h"
 #include "DelimitedFileReader.h"
 
-class CrystalPlasticityStressUpdateBase : public Material
+template <bool is_ad>
+class CrystalPlasticityStressUpdateBaseTempl : public Material
 {
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityStressUpdateBase(const InputParameters & parameters);
+  CrystalPlasticityStressUpdateBaseTempl(const InputParameters & parameters);
 
   /// Sets the value of the global variable _qp for inheriting classes
   void setQp(const unsigned int & qp);
@@ -63,9 +64,10 @@ public:
   /**
    * Computes the shear stess for each slip system
    */
-  void calculateShearStress(const RankTwoTensor & pk2,
-                            const RankTwoTensor & inverse_eigenstrain_deformation_grad,
-                            const unsigned int & num_eigenstrains);
+  void
+  calculateShearStress(const GenericRankTwoTensor<is_ad> & pk2,
+                       const GenericRankTwoTensor<is_ad> & inverse_eigenstrain_deformation_grad,
+                       const unsigned int & num_eigenstrains);
 
   /**
    * Calculates the total value of $\frac{d\mathbf{F}^P^{-1}}{d\mathbf{PK2}}$ and
@@ -74,9 +76,9 @@ public:
    * $\sum_i \frac{d\mathbf{F}^P^{-1}}{d\mathbf{PK2}_i}$
    */
   virtual void calculateTotalPlasticDeformationGradientDerivative(
-      RankFourTensor & dfpinvdpk2,
-      const RankTwoTensor & inverse_plastic_deformation_grad_old,
-      const RankTwoTensor & inverse_eigenstrain_deformation_grad_old,
+      GenericRankFourTensor<is_ad> & dfpinvdpk2,
+      const GenericRankTwoTensor<is_ad> & inverse_plastic_deformation_grad_old,
+      const GenericRankTwoTensor<is_ad> & inverse_eigenstrain_deformation_grad_old,
       const unsigned int & num_eigenstrains);
 
   /**
@@ -143,7 +145,8 @@ public:
    */
   virtual bool calculateSlipRate() = 0;
 
-  virtual void calculateEquivalentSlipIncrement(RankTwoTensor & /*equivalent_slip_increment*/);
+  virtual void
+  calculateEquivalentSlipIncrement(GenericRankTwoTensor<is_ad> & /*equivalent_slip_increment*/);
 
   /**
    * This virtual method is called to find the derivative of the slip increment
@@ -151,7 +154,8 @@ public:
    * constiutive model defined in the child class.  This method must be overwritten
    * in the child class.
    */
-  virtual void calculateConstitutiveSlipDerivative(std::vector<Real> & /*dslip_dtau*/) = 0;
+  virtual void
+  calculateConstitutiveSlipDerivative(std::vector<GenericReal<is_ad>> & /*dslip_dtau*/) = 0;
 
   /**
    * Finalizes the values of the state variables and slip system resistance
@@ -179,10 +183,11 @@ public:
    * Check if a typical state variable, e.g. defect density, has converged
    * by comparing the change in the values over the iteration period.
    */
-  virtual bool isConstitutiveStateVariableConverged(const std::vector<Real> & current_var,
-                                                    const std::vector<Real> & var_before_update,
-                                                    const std::vector<Real> & previous_substep_var,
-                                                    const Real & tolerance);
+  virtual bool
+  isConstitutiveStateVariableConverged(const std::vector<GenericReal<is_ad>> & current_var,
+                                       const std::vector<GenericReal<is_ad>> & var_before_update,
+                                       const std::vector<GenericReal<is_ad>> & previous_substep_var,
+                                       const Real & tolerance);
 
 protected:
   /// Base name prepended to all material property names to allow for
@@ -214,12 +219,12 @@ protected:
   Real _zero_tol;
 
   ///@{Slip system resistance
-  MaterialProperty<std::vector<Real>> & _slip_resistance;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _slip_resistance;
   const MaterialProperty<std::vector<Real>> & _slip_resistance_old;
   ///@}
 
   /// Current slip increment material property
-  MaterialProperty<std::vector<Real>> & _slip_increment;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _slip_increment;
 
   ///@{Slip system direction and normal and associated Schmid tensors
   std::vector<RealVectorValue> _slip_direction;
@@ -228,7 +233,7 @@ protected:
   ///@}
 
   /// Resolved shear stress on each slip system
-  MaterialProperty<std::vector<Real>> & _tau;
+  GenericMaterialProperty<std::vector<Real>, is_ad> & _tau;
 
   /// Flag to print to console warning messages on stress, constitutive model convergence
   const bool _print_convergence_message;
@@ -242,3 +247,6 @@ protected:
   /// Flag to run the cross slip calculations if cross slip numbers are specified
   bool _calculate_cross_slip;
 };
+
+using CrystalPlasticityStressUpdateBase = CrystalPlasticityStressUpdateBaseTempl<false>;
+using ADCrystalPlasticityStressUpdateBase = CrystalPlasticityStressUpdateBaseTempl<true>;

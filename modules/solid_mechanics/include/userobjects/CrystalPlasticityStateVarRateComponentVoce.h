@@ -15,23 +15,27 @@
 /**
  * Phenomenological constitutive model state variable evolution rate component userobject class.
  */
-class CrystalPlasticityStateVarRateComponentVoce : public CrystalPlasticityStateVarRateComponent
+template <bool is_ad>
+class CrystalPlasticityStateVarRateComponentVoceTempl
+  : public CrystalPlasticityStateVarRateComponentTempl<is_ad>
 {
+  using Base = CrystalPlasticityStateVarRateComponentTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityStateVarRateComponentVoce(const InputParameters & parameters);
+  CrystalPlasticityStateVarRateComponentVoceTempl(const InputParameters & parameters);
 
   /// computing the slip system hardening rate
   virtual bool calcStateVariableEvolutionRateComponent(unsigned int qp,
-                                                       std::vector<Real> & val) const;
+                                                       std::vector<GenericReal<is_ad>> & val) const;
 
   /// class for switching between different crystal lattice types
   static MooseEnum crystalLatticeTypeOptions();
 
 protected:
-  const MaterialProperty<std::vector<Real>> & _mat_prop_slip_rate;
-  const MaterialProperty<std::vector<Real>> & _mat_prop_state_var;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_slip_rate;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_state_var;
 
   /// the variable to switch crystal lattice type (i.e. FCC or BCC)
   MooseEnum _crystal_lattice_type;
@@ -66,4 +70,12 @@ protected:
   /// method retriving the appropiate self/latent hardening coefficient
   virtual Real getHardeningCoefficient(unsigned int slipSystemIndex_i,
                                        unsigned int slipSystemIndex_j) const;
+
+  using Base::_name;
+  using Base::_variable_size;
 };
+
+using CrystalPlasticityStateVarRateComponentVoce =
+    CrystalPlasticityStateVarRateComponentVoceTempl<false>;
+using ADCrystalPlasticityStateVarRateComponentVoce =
+    CrystalPlasticityStateVarRateComponentVoceTempl<true>;

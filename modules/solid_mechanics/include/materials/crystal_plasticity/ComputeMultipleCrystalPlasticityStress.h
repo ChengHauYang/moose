@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include "ADComputeStressBase.h"
+
 #include "ComputeFiniteStrainElasticStress.h"
 
 #include "CrystalPlasticityStressUpdateBase.h"
@@ -27,12 +29,16 @@
  * This material that is not called by MOOSE because of the compute=false flag
  * set in the parameter list.
  */
-class ComputeMultipleCrystalPlasticityStress : public ComputeFiniteStrainElasticStress
+template <bool is_ad>
+class ComputeMultipleCrystalPlasticityStressTempl
+  : public std::conditional_t<is_ad, ADComputeStressBase, ComputeFiniteStrainElasticStress>
 {
+  using Base = std::conditional_t<is_ad, ADComputeStressBase, ComputeFiniteStrainElasticStress>;
+
 public:
   static InputParameters validParams();
 
-  ComputeMultipleCrystalPlasticityStress(const InputParameters & parameters);
+  ComputeMultipleCrystalPlasticityStressTempl(const InputParameters & parameters);
 
   virtual void initialSetup() override;
 
@@ -45,7 +51,8 @@ protected:
    * Solves stress residual equation using Newton - Raphson: Updates slip
    * system resistances iteratively
    */
-  virtual void updateStress(RankTwoTensor & cauchy_stress, RankFourTensor & jacobian_mult);
+  virtual void updateStress(GenericRankTwoTensor<is_ad> & cauchy_stress,
+                            RankFourTensor & jacobian_mult);
 
   /**
    * initializes the stateful properties such as PK2 stress, resolved shear
@@ -75,7 +82,7 @@ protected:
   /**
    * Save the final stress and internal variable values after the iterative solve.
    */
-  void postSolveQp(RankTwoTensor & stress_new, RankFourTensor & jacobian_mult);
+  void postSolveQp(GenericRankTwoTensor<is_ad> & stress_new, RankFourTensor & jacobian_mult);
 
   /**
    * Solves the internal variables stress as a function of the slip specified
@@ -110,7 +117,7 @@ protected:
   ///@}
 
   /// performs the line search update
-  bool lineSearchUpdate(const Real & rnorm_prev, const RankTwoTensor & dpk2);
+  bool lineSearchUpdate(const Real & rnorm_prev, const GenericRankTwoTensor<is_ad> & dpk2);
 
   /**
    * Calculates the deformation gradient due to eigenstrain
@@ -121,19 +128,19 @@ protected:
   const unsigned _num_models;
 
   /// The user supplied cyrstal plasticity consititutive models
-  std::vector<CrystalPlasticityStressUpdateBase *> _models;
+  std::vector<CrystalPlasticityStressUpdateBaseTempl<is_ad> *> _models;
 
   /// number of eigenstrains
   const unsigned _num_eigenstrains;
 
   /// The user supplied cyrstal plasticity eigenstrains
-  std::vector<ComputeCrystalPlasticityEigenstrainBase *> _eigenstrains;
+  std::vector<ComputeCrystalPlasticityEigenstrainBaseTempl<is_ad> *> _eigenstrains;
 
   /// optional parameter to define several mechanical systems on the same block, e.g. multiple phases
   const std::string _base_name;
 
   /// Elasticity tensor as defined by a separate class
-  const MaterialProperty<RankFourTensor> & _elasticity_tensor;
+  const GenericMaterialProperty<RankFourTensor, is_ad> & _elasticity_tensor;
 
   /// Stress residual equation relative tolerance
   Real _rtol;
@@ -141,9 +148,9 @@ protected:
   Real _abs_tol;
 
   /// Residual tensor
-  RankTwoTensor _residual_tensor;
+  GenericRankTwoTensor<is_ad> _residual_tensor;
   /// Jacobian tensor
-  RankFourTensor _jacobian;
+  GenericRankFourTensor<is_ad> _jacobian;
 
   /// Maximum number of iterations for stress update
   unsigned int _maxiter;
@@ -174,40 +181,40 @@ protected:
   /// strain formulation
   const enum class LineSearchMethod { CutHalf, Bisection } _line_search_method;
 
-  ///@{Plastic deformation gradient RankTwoTensor for the crystal
-  MaterialProperty<RankTwoTensor> & _plastic_deformation_gradient;
+  ///@{Plastic deformation gradient GenericRankTwoTensor<is_ad> for the crystal
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _plastic_deformation_gradient;
   const MaterialProperty<RankTwoTensor> & _plastic_deformation_gradient_old;
   ///@}
 
-  ///@{ Generalized eigenstrain deformation gradient RankTwoTensor for the crystal
-  MaterialProperty<RankTwoTensor> * _eigenstrain_deformation_gradient;
+  ///@{ Generalized eigenstrain deformation gradient GenericRankTwoTensor<is_ad> for the crystal
+  GenericMaterialProperty<RankTwoTensor, is_ad> * _eigenstrain_deformation_gradient;
   const MaterialProperty<RankTwoTensor> * _eigenstrain_deformation_gradient_old;
   ///@}
 
-  ///@{Total deformation gradient RankTwoTensor for the crystal
-  const MaterialProperty<RankTwoTensor> & _deformation_gradient;
+  ///@{Total deformation gradient GenericRankTwoTensor<is_ad> for the crystal
+  const GenericMaterialProperty<RankTwoTensor, is_ad> & _deformation_gradient;
   const MaterialProperty<RankTwoTensor> & _deformation_gradient_old;
   ///@}
 
   ///@{Second Piola-Kirchoff stress measure
-  MaterialProperty<RankTwoTensor> & _pk2;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _pk2;
   const MaterialProperty<RankTwoTensor> & _pk2_old;
   ///@}
 
   /// Lagrangian total strain measure for the entire crystal
-  MaterialProperty<RankTwoTensor> & _total_lagrangian_strain;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _total_lagrangian_strain;
 
   /**
    * Tracks the rotation of the crystal during deformation
    * Note: this rotation tensor is not applied to the crystal lattice
    */
-  MaterialProperty<RankTwoTensor> & _updated_rotation;
+  GenericMaterialProperty<RankTwoTensor, is_ad> & _updated_rotation;
   const MaterialProperty<RankTwoTensor> & _updated_rotation_old;
 
   /**
    * Misorientation angle of the crystal during deformation
    */
-  MaterialProperty<Real> & _misorientation;
+  GenericMaterialProperty<Real, is_ad> & _misorientation;
 
   /**
    * Crystal rotation in the original, or reference, configuration as defined by
@@ -216,11 +223,11 @@ protected:
   const MaterialProperty<RankTwoTensor> & _crysrot;
 
   ///@{Helper deformation gradient tensor variables used in iterative solve
-  RankTwoTensor _temporary_deformation_gradient;
-  RankTwoTensor _elastic_deformation_gradient;
-  RankTwoTensor _inverse_plastic_deformation_grad;
-  RankTwoTensor _inverse_plastic_deformation_grad_old;
-  RankTwoTensor _inverse_eigenstrain_deformation_grad;
+  GenericRankTwoTensor<is_ad> _temporary_deformation_gradient;
+  GenericRankTwoTensor<is_ad> _elastic_deformation_gradient;
+  GenericRankTwoTensor<is_ad> _inverse_plastic_deformation_grad;
+  GenericRankTwoTensor<is_ad> _inverse_plastic_deformation_grad_old;
+  GenericRankTwoTensor<is_ad> _inverse_eigenstrain_deformation_grad;
   ///@}
 
   /// Flag to print to console warning messages on stress, constitutive model convergence
@@ -230,10 +237,18 @@ protected:
   bool _convergence_failed;
 
   ///@{ Used for substepping; Uniformly divides the increment in deformation gradient
-  RankTwoTensor _delta_deformation_gradient;
-  RankTwoTensor _temporary_deformation_gradient_old;
+  GenericRankTwoTensor<is_ad> _delta_deformation_gradient;
+  GenericRankTwoTensor<is_ad> _temporary_deformation_gradient_old;
   ///@}
 
   /// Scales the substepping increment to obtain deformation gradient at a substep iteration
   Real _dfgrd_scale_factor;
+
+  using Base::_current_elem;
+  using Base::_dt;
+  using Base::_qp;
+  using Base::_stress;
 };
+
+using ComputeMultipleCrystalPlasticityStress = ComputeMultipleCrystalPlasticityStressTempl<false>;
+using ADComputeMultipleCrystalPlasticityStress = ComputeMultipleCrystalPlasticityStressTempl<true>;

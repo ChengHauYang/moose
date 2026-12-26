@@ -13,6 +13,15 @@ temperature and field dependencies do not satisfy this contract.
 
 !listing modules/solid_mechanics/test/tests/ad_migration/multi_surface.i block=Materials
 
+## Abaqus UMAT
+
+For an [AbaqusUMATStress](AbaqusUMATStress.md) material, use the same displacement variables
+for the local and AD small-strain calculations. The UMAT must return the consistent mechanical
+tangent in DDSDDE. This supplies displacement derivatives at fixed rotation, temperature and
+external field values. It does not provide derivatives with respect to coupled fields.
+
+!listing modules/solid_mechanics/test/tests/ad_migration/umat.i block=Materials
+
 !syntax parameters /Materials/ADStressFromTangent
 
 !syntax inputs /Materials/ADStressFromTangent

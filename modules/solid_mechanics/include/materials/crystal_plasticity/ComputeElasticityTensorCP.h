@@ -22,12 +22,15 @@
  * to rotate the crystal slip system direction and plane normals into the
  * user-specified orientation.
  */
-class ComputeElasticityTensorCP : public ComputeElasticityTensor
+template <bool is_ad>
+class ComputeElasticityTensorCPTempl : public ComputeElasticityTensorTempl<is_ad>
 {
+  using Base = ComputeElasticityTensorTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  ComputeElasticityTensorCP(const InputParameters & parameters);
+  ComputeElasticityTensorCPTempl(const InputParameters & parameters);
 
 protected:
   /**
@@ -56,4 +59,16 @@ protected:
   // The coupled Euler angles component variables
   unsigned int _n_euler_angle_vars;
   const std::vector<const VariableValue *> _euler_angle_vars;
+
+  using Base::_base_name;
+  using Base::_Cijkl;
+  using Base::_current_elem;
+  using Base::_elasticity_tensor;
+  using Base::_elasticity_tensor_name;
+  using Base::_Euler_angles;
+  using Base::_qp;
+  using Base::_rotation_matrix;
 };
+
+using ComputeElasticityTensorCP = ComputeElasticityTensorCPTempl<false>;
+using ADComputeElasticityTensorCP = ComputeElasticityTensorCPTempl<true>;

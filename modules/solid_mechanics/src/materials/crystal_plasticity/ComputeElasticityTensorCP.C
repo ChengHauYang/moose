@@ -11,11 +11,13 @@
 #include "RotationTensor.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeElasticityTensorCP);
+registerMooseObject("SolidMechanicsApp", ADComputeElasticityTensorCP);
 
+template <bool is_ad>
 InputParameters
-ComputeElasticityTensorCP::validParams()
+ComputeElasticityTensorCPTempl<is_ad>::validParams()
 {
-  InputParameters params = ComputeElasticityTensor::validParams();
+  InputParameters params = Base::validParams();
   params.addClassDescription("Compute an elasticity tensor for crystal plasticity.");
   params.addParam<UserObjectName>("read_prop_user_object",
                                   "The ElementReadPropertyFile "
@@ -26,20 +28,23 @@ ComputeElasticityTensorCP::validParams()
   return params;
 }
 
-ComputeElasticityTensorCP::ComputeElasticityTensorCP(const InputParameters & parameters)
-  : ComputeElasticityTensor(parameters),
-    _read_prop_user_object(isParamValid("read_prop_user_object")
-                               ? &getUserObject<PropertyReadFile>("read_prop_user_object")
-                               : nullptr),
-    _Euler_angles_mat_prop(declareProperty<RealVectorValue>("Euler_angles")),
-    _crysrot(declareProperty<RankTwoTensor>(_base_name + "crysrot")),
+template <bool is_ad>
+ComputeElasticityTensorCPTempl<is_ad>::ComputeElasticityTensorCPTempl(
+    const InputParameters & parameters)
+  : Base(parameters),
+    _read_prop_user_object(
+        this->isParamValid("read_prop_user_object")
+            ? &this->template getUserObject<PropertyReadFile>("read_prop_user_object")
+            : nullptr),
+    _Euler_angles_mat_prop(this->template declareProperty<RealVectorValue>("Euler_angles")),
+    _crysrot(this->template declareProperty<RankTwoTensor>(_base_name + "crysrot")),
     _R(_Euler_angles),
-    _n_euler_angle_vars(coupledComponents("euler_angle_variables")),
-    _euler_angle_vars(coupledValues("euler_angle_variables"))
+    _n_euler_angle_vars(this->coupledComponents("euler_angle_variables")),
+    _euler_angle_vars(this->coupledValues("euler_angle_variables"))
 {
   // the base class guarantees constant in time, but in this derived class the
   // tensor will rotate over time once plastic deformation sets in
-  revokeGuarantee(_elasticity_tensor_name, Guarantee::CONSTANT_IN_TIME);
+  this->revokeGuarantee(_elasticity_tensor_name, Guarantee::CONSTANT_IN_TIME);
 
   // the base class performs a passive rotation, but the crystal plasticity
   // materials use active rotation: recover unrotated _Cijkl here
@@ -63,16 +68,22 @@ ComputeElasticityTensorCP::ComputeElasticityTensorCP(const InputParameters & par
 
   // Check if source of Euler angle values has a conflict
   if (_read_prop_user_object && _n_euler_angle_vars)
-    paramError("euler_angle_variables",
-               "Euler angles cannot be supplied from both coupled variables and auxiliary input "
-               "file in the option `read_prop_user_object`.");
+    this->paramError(
+        "euler_angle_variables",
+        "Euler angles cannot be supplied from both coupled variables and auxiliary input "
+        "file in the option `read_prop_user_object`.");
 
-  if (isCoupled("euler_angle_variables") && _n_euler_angle_vars != 3)
-    paramError("euler_angle_variables", "The Euler angles should have three components.");
+  if constexpr (is_ad)
+    if (_n_euler_angle_vars)
+      this->paramError("euler_angle_variables",
+                       "AD crystal elasticity requires a prescribed orientation.");
+  if (this->isCoupled("euler_angle_variables") && _n_euler_angle_vars != 3)
+    this->paramError("euler_angle_variables", "The Euler angles should have three components.");
 }
 
+template <bool is_ad>
 void
-ComputeElasticityTensorCP::assignEulerAngles()
+ComputeElasticityTensorCPTempl<is_ad>::assignEulerAngles()
 {
   if (_read_prop_user_object)
   {
@@ -92,8 +103,9 @@ ComputeElasticityTensorCP::assignEulerAngles()
   _R.update(_Euler_angles_mat_prop[_qp]);
 }
 
+template <bool is_ad>
 void
-ComputeElasticityTensorCP::computeQpElasticityTensor()
+ComputeElasticityTensorCPTempl<is_ad>::computeQpElasticityTensor()
 {
   // Properties assigned at the beginning of every call to material calculation
   // is required by the monolithic and user object versions. If those classes
@@ -106,6 +118,10 @@ ComputeElasticityTensorCP::computeQpElasticityTensor()
   else
     _crysrot[_qp] = _rotation_matrix.transpose();
 
-  _elasticity_tensor[_qp] = _Cijkl;
-  _elasticity_tensor[_qp].rotate(_crysrot[_qp]);
+  auto elasticity = _Cijkl;
+  elasticity.rotate(_crysrot[_qp]);
+  _elasticity_tensor[_qp] = elasticity;
 }
+
+template class ComputeElasticityTensorCPTempl<false>;
+template class ComputeElasticityTensorCPTempl<true>;

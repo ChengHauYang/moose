@@ -14,22 +14,34 @@
 /**
  * Phenomenological constitutive model state variable evolution rate component userobject class.
  */
-class CrystalPlasticityStateVarRateComponentGSS : public CrystalPlasticityStateVarRateComponent
+template <bool is_ad>
+class CrystalPlasticityStateVarRateComponentGSSTempl
+  : public CrystalPlasticityStateVarRateComponentTempl<is_ad>
 {
+  using Base = CrystalPlasticityStateVarRateComponentTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityStateVarRateComponentGSS(const InputParameters & parameters);
+  CrystalPlasticityStateVarRateComponentGSSTempl(const InputParameters & parameters);
 
   virtual bool calcStateVariableEvolutionRateComponent(unsigned int qp,
-                                                       std::vector<Real> & val) const;
+                                                       std::vector<GenericReal<is_ad>> & val) const;
 
 protected:
-  const MaterialProperty<std::vector<Real>> & _mat_prop_slip_rate;
-  const MaterialProperty<std::vector<Real>> & _mat_prop_state_var;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_slip_rate;
+  const GenericMaterialProperty<std::vector<Real>, is_ad> & _mat_prop_state_var;
 
   /// The hardening parameters in this class are read from .i file. The user can override to read from file.
   FileName _slip_sys_hard_prop_file_name;
 
   std::vector<Real> _hprops;
+
+  using Base::_name;
+  using Base::_variable_size;
 };
+
+using CrystalPlasticityStateVarRateComponentGSS =
+    CrystalPlasticityStateVarRateComponentGSSTempl<false>;
+using ADCrystalPlasticityStateVarRateComponentGSS =
+    CrystalPlasticityStateVarRateComponentGSSTempl<true>;

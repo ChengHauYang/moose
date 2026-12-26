@@ -11,8 +11,6 @@
 
 #include "CrystalPlasticityStressUpdateBase.h"
 
-class CrystalPlasticityKalidindiUpdate;
-
 /**
  * CrystalPlasticityKalidindiUpdate uses the multiplicative decomposition of the
  * deformation gradient and solves the PK2 stress residual equation at the
@@ -21,12 +19,15 @@ class CrystalPlasticityKalidindiUpdate;
  * Backward Euler integration rule is used for the rate equations.
  */
 
-class CrystalPlasticityKalidindiUpdate : public CrystalPlasticityStressUpdateBase
+template <bool is_ad>
+class CrystalPlasticityKalidindiUpdateTempl : public CrystalPlasticityStressUpdateBaseTempl<is_ad>
 {
+  using Base = CrystalPlasticityStressUpdateBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  CrystalPlasticityKalidindiUpdate(const InputParameters & parameters);
+  CrystalPlasticityKalidindiUpdateTempl(const InputParameters & parameters);
 
 protected:
   /**
@@ -58,10 +59,11 @@ protected:
 
   virtual bool calculateSlipRate() override;
 
-  virtual void
-  calculateEquivalentSlipIncrement(RankTwoTensor & /*equivalent_slip_increment*/) override;
+  virtual void calculateEquivalentSlipIncrement(
+      GenericRankTwoTensor<is_ad> & /*equivalent_slip_increment*/) override;
 
-  virtual void calculateConstitutiveSlipDerivative(std::vector<Real> & dslip_dtau) override;
+  virtual void
+  calculateConstitutiveSlipDerivative(std::vector<GenericReal<is_ad>> & dslip_dtau) override;
 
   // Cache the slip system value before the update for the diff in the convergence check
   virtual void cacheStateVariablesBeforeUpdate() override;
@@ -103,17 +105,17 @@ protected:
    * Slip system interaction matrix used to calculate the hardening contributions
    * from the self and latent slip systems, from Kalidindi et al (1992).
    */
-  std::vector<Real> _hb;
+  std::vector<GenericReal<is_ad>> _hb;
 
   /// Increment of increased resistance for each slip system
-  std::vector<Real> _slip_resistance_increment;
+  std::vector<GenericReal<is_ad>> _slip_resistance_increment;
 
   /**
    * Stores the values of the slip system resistance from the previous substep
    * In classes which use dislocation densities, analogous dislocation density
    * substep vectors will be required.
    */
-  std::vector<Real> _previous_substep_slip_resistance;
+  std::vector<GenericReal<is_ad>> _previous_substep_slip_resistance;
 
   /**
    * Caches the value of the current slip system resistance immediately prior
@@ -123,7 +125,7 @@ protected:
    * In classes which use dislocation densities, analogous dislocation density
    * caching vectors will also be required.
    */
-  std::vector<Real> _slip_resistance_before_update;
+  std::vector<GenericReal<is_ad>> _slip_resistance_before_update;
 
   /**
    * Flag to include the total twin volume fraction in the plastic velocity
@@ -139,4 +141,20 @@ protected:
    * value by a single timestep.
    */
   const MaterialProperty<Real> * const _twin_volume_fraction_total;
+
+  using Base::_flow_direction;
+  using Base::_number_slip_systems;
+  using Base::_print_convergence_message;
+  using Base::_qp;
+  using Base::_resistance_tol;
+  using Base::_slip_incr_tol;
+  using Base::_slip_increment;
+  using Base::_slip_resistance;
+  using Base::_slip_resistance_old;
+  using Base::_substep_dt;
+  using Base::_tau;
+  using Base::_zero_tol;
 };
+
+using CrystalPlasticityKalidindiUpdate = CrystalPlasticityKalidindiUpdateTempl<false>;
+using ADCrystalPlasticityKalidindiUpdate = CrystalPlasticityKalidindiUpdateTempl<true>;
