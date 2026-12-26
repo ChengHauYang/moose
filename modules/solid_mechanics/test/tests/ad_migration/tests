@@ -210,4 +210,19 @@
     requirement = 'The system shall preserve both independent nonlinear-variable derivatives when summing two AD tensor increments into an AD tensor property.'
     design = 'source/materials/SumTensorIncrements.md'
   []
+  [cosserat_incremental]
+    type = PetscJacobianTester
+    input = cosserat_incremental.i
+    issues = '#34582'
+    design = 'source/materials/ADComputeCosseratIncrementalSmallStrain.md source/materials/ADComputeMultipleInelasticCosseratStress.md'
+    requirement = 'The system shall differentiate the force and moment balances of a layered Cosserat medium with respect to displacement and rotation increments, including the divergence of the couple stress.'
+  []
+  [cosserat_incremental_isotropic]
+    type = PetscJacobianTester
+    input = cosserat_incremental.i
+    issues = '#34582'
+    design = 'source/materials/ADComputeCosseratElasticityTensor.md'
+    requirement = 'The system shall propagate the Cosserat strain and curvature increments through general isotropic stiffness and bending tensors into both balance equations.'
+    cli_args = "Materials/inactive='strain stress layered'"
+  []
 []

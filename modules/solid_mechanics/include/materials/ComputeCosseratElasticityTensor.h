@@ -14,15 +14,18 @@
 /**
  * ComputeElasticityTensor defines an elasticity tensor material for isi.
  */
-class ComputeCosseratElasticityTensor : public ComputeElasticityTensorBase
+template <bool is_ad>
+class ComputeCosseratElasticityTensorTempl : public ComputeElasticityTensorBaseTempl<is_ad>
 {
+  using Base = ComputeElasticityTensorBaseTempl<is_ad>;
+
 public:
   static InputParameters validParams();
 
-  ComputeCosseratElasticityTensor(const InputParameters & parameters);
+  ComputeCosseratElasticityTensorTempl(const InputParameters & parameters);
 
 protected:
-  virtual void computeQpElasticityTensor();
+  virtual void computeQpElasticityTensor() override;
 
   /// Conventional elasticity tensor
   RankFourTensor _Eijkl;
@@ -31,5 +34,12 @@ protected:
   RankFourTensor _Bijkl;
 
   /// Flexural rigidity tensor at the qps
-  MaterialProperty<RankFourTensor> & _elastic_flexural_rigidity_tensor;
+  GenericMaterialProperty<RankFourTensor, is_ad> & _elastic_flexural_rigidity_tensor;
+
+  using Base::_elasticity_tensor;
+  using Base::_elasticity_tensor_name;
+  using Base::_qp;
 };
+
+using ComputeCosseratElasticityTensor = ComputeCosseratElasticityTensorTempl<false>;
+using ADComputeCosseratElasticityTensor = ComputeCosseratElasticityTensorTempl<true>;

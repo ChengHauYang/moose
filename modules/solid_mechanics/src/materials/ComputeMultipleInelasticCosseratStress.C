@@ -10,6 +10,7 @@
 #include "ComputeMultipleInelasticCosseratStress.h"
 
 registerMooseObject("SolidMechanicsApp", ComputeMultipleInelasticCosseratStress);
+registerMooseObject("SolidMechanicsApp", ADComputeMultipleInelasticCosseratStress);
 
 InputParameters
 ComputeMultipleInelasticCosseratStress::validParams()
@@ -90,5 +91,67 @@ ComputeMultipleInelasticCosseratStress::computeAdmissibleState(
                                                          consistent_tangent_operator);
 
   inelastic_strain_increment = _compliance[_qp] * (trial_stress - _stress[_qp]);
+  elastic_strain_increment = applied_strain_increment - inelastic_strain_increment;
+}
+
+InputParameters
+ADComputeMultipleInelasticCosseratStress::validParams()
+{
+  InputParameters params = ADComputeMultipleInelasticStress::validParams();
+  params.addClassDescription("Compute state (stress and other quantities such as plastic "
+                             "strains and internal parameters) using an iterative process, as well "
+                             "as Cosserat versions of these quantities. Only elasticity is "
+                             "currently implemented for the Cosserat versions. "
+                             "Combinations of creep models and plastic models may be used");
+  return params;
+}
+
+ADComputeMultipleInelasticCosseratStress::ADComputeMultipleInelasticCosseratStress(
+    const InputParameters & parameters)
+  : ADComputeMultipleInelasticStress(parameters),
+    _curvature(getADMaterialProperty<RankTwoTensor>("curvature")),
+    _elastic_flexural_rigidity_tensor(
+        getADMaterialProperty<RankFourTensor>("elastic_flexural_rigidity_tensor")),
+    _couple_stress(declareADProperty<RankTwoTensor>("couple_stress")),
+    _compliance(!getParam<std::vector<MaterialName>>("inelastic_models").empty()
+                    ? &getADMaterialProperty<RankFourTensor>(_base_name + "compliance_tensor")
+                    : nullptr)
+{
+}
+
+void
+ADComputeMultipleInelasticCosseratStress::initQpStatefulProperties()
+{
+  ADComputeMultipleInelasticStress::initQpStatefulProperties();
+  _couple_stress[_qp].zero();
+}
+
+void
+ADComputeMultipleInelasticCosseratStress::computeQpStress()
+{
+  ADComputeMultipleInelasticStress::computeQpStress();
+
+  _couple_stress[_qp] = _elastic_flexural_rigidity_tensor[_qp] * _curvature[_qp];
+
+  if (_perform_finite_strain_rotations)
+  {
+    _couple_stress[_qp] =
+        _rotation_increment[_qp] * _couple_stress[_qp] * _rotation_increment[_qp].transpose();
+  }
+}
+
+void
+ADComputeMultipleInelasticCosseratStress::computeAdmissibleState(
+    unsigned model_number,
+    ADRankTwoTensor & elastic_strain_increment,
+    ADRankTwoTensor & inelastic_strain_increment)
+{
+  const auto trial_stress = _stress[_qp];
+  const auto applied_strain_increment = elastic_strain_increment;
+
+  ADComputeMultipleInelasticStress::computeAdmissibleState(
+      model_number, elastic_strain_increment, inelastic_strain_increment);
+
+  inelastic_strain_increment = (*_compliance)[_qp] * (trial_stress - _stress[_qp]);
   elastic_strain_increment = applied_strain_increment - inelastic_strain_increment;
 }
